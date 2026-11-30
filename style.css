@@ -2072,3 +2072,37 @@ body.reduced-motion .lcl2-firefly { animation: none !important; }
 }
 #lcl2_panel #lcl2_rain_drop { margin-top: 10px; }
 #lcl2_panel #lcl2_rain_read { max-height: 320px; overflow: auto; white-space: pre-wrap; }
+
+/* ---- v3.14 自拟预设仓 ----
+ * 自拟的签用虚线框，和内置的一眼分得开；「＋ 自拟」是入口，不是选项，所以没有底色。 */
+#lcl2_panel .lcl2-chip-own { border-style: dashed; }
+#lcl2_panel .lcl2-chip-own.lcl2-chip-on { border-style: solid; }
+#lcl2_panel .lcl2-chip-add {
+    border-style: dotted;
+    background: transparent;
+    font-weight: 800;
+}
+#lcl2_panel .lcl2-depot-item {
+    margin: 8px 0;
+    padding: 9px 10px;
+    border: 1.5px solid var(--lcl2-line-soft);
+    border-radius: 9px;
+    background: var(--lcl2-card);
+}
+#lcl2_panel .lcl2-depot-item .lcl2-clue-head { display: flex; align-items: center; gap: 6px; }
+#lcl2_panel .lcl2-depot-del {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    margin-left: auto;
+    border: 1.5px solid var(--lcl2-danger);
+    border-radius: 6px;
+    color: var(--lcl2-danger) !important;
+    font-weight: 800;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+#lcl2_panel #lcl2_rain_depot { margin-bottom: 10px; }

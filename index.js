@@ -28,7 +28,7 @@
 
     /* 面板上显示的版本号。改版本时这里和 manifest.json 一起改——
      * 界面上看得见版本，才能一眼确认新文件到底装上没有。 */
-    var VERSION = '3.13.0';
+    var VERSION = '3.14.0';
 
     var EXT_NAME = 'luciole_v2';
     var INJECT_KEY = 'luciole_v2_clue';
@@ -186,6 +186,10 @@
              * 未隐藏的楼层里若有这些标签块，就只读块内的摘要；没有的楼读正文。 */
             rain_sum_tags: '摘要, summary, 小结, 总结',
             rain_full_n: 4,        // 最近几层不读摘要、读全文——God 得知道此刻的现场
+            /* 自拟预设仓（v3.14）：内置的八个口味签不对胃口，就自己拟——修仙、甜甜恋爱……
+             * 仓是全局的（换聊天还在）；勾不勾是每个聊天自己的事，记在 rain_book.tones 里。 */
+            rain_presets: [],      // { id, name, text }：text 是写给 God 的「这种雨是什么样的」，永不注入
+            rain_no_builtin: false,   // 收起内置的八个，只用自己拟的
             ctx_strip: 'thinking, think, cot, reasoning, thought, plan, 思考, 思维链',  // 读上下文时剔除的标签块
             ctx_prefer: '',         // 若填写：楼层中含任一此类标签块时，只取块内文本（如 正文, summary）
             // 提示词预设：全局共用。'builtin' 是保留名，永远等于代码默认值，改不动也删不掉——
@@ -1216,7 +1220,7 @@
             '· 写你自己想玩的。你是读完了整本设定、坐在观众席第一排的那个人——下一步最想看到什么，就下什么。狗血的、天马行空的、搞笑的、要命的、甜得发慌的，都行。不遗余力：别端着，别求稳，别怕过火。「合理」不是目标，「带劲」才是。',
             '· 但要从这片地里长。角色卡、user 的人设、世界书里的人、旧账、把柄、伏笔、设定——那是你的弹药，优先用它们：一个被提过一嘴的名字找上门，一条规矩偏偏在此刻生效，一件旧物出现在不该出现的地方。凭空掉陨石是最后的选择。事件可以离谱，人不能不是这个人。',
             '· 读「故事到现在」和「此刻的现场」：这场雨要落在他们此刻站的地方，接得上已经发生的事实，不写出矛盾。',
-            '· 玩家写了想淋什么雨，以玩家写的为准；玩家写了「不要」的，绝不碰。勾了几种调子，一场只挑一种，别揉成一锅；也别连着几场都是同一种。',
+            '· 玩家写了想淋什么雨，以玩家写的为准；玩家写了「不要」的，绝不碰。勾了几种调子，一场只挑一种，别揉成一锅；也别连着几场都是同一种。玩家自拟的调子带着一段说明——那就是这种雨的定义，照着它的意思下，别按字面另猜。只勾了一种，就每一场都是这一种，在它里面变花样。',
             '· 有大有小。不是每一场都要打雷——一连串的雷只会让人麻木。小雨点（一个尴尬的巧合、一通打错的电话、一只闯进来的猫）和大雷（撞破、背叛、从天而降的婚约、死人复活）换着来；但该打雷的时候就真打，不要打一半。',
             '· 接着长。下过的雨不是下完就算了——埋过的雷可以在这一场引爆，上一场的麻烦可以在这一场升级。seed 是你留给自己的后手，下次你会再读到它。',
             '',
@@ -3507,8 +3511,17 @@
         '        <div id="lcl2_mist_status" class="lcl2-status-text" style="margin:6px 0 10px"></div>' +
         '        <details class="lcl2-sec" data-sec="mist.rain" open><summary><span class="lcl2-no">1</span><span class="lcl2-sum-t">剧情雨<span class="lcl2-sm">God 往故事里投事件</span></span></summary>' +
         '          <div class="lcl2-dim lcl2-help">主演模型算力有限，又护着自己的角色，戏容易越演越平。开了雨，<span class="lcl2-b">God 每隔几轮往故事里投一件事</span>：它读角色卡全部、你的人设全部、角色世界书全部、未隐藏楼层的摘要，看着此刻的现场，写一件它自己最想看的事——狗血的、天马行空的、搞笑的都行。God 只给事件，怎么接是你们两个人的戏。不用入林也能下。</div>' +
-        '          <label class="lcl2-label">想淋什么雨（点选，可多选；一个不选 = 随 God）</label>' +
+        '          <label class="lcl2-label">想淋什么雨（点选，可多选；一个不选 = 随 God；没有想玩的就点「＋ 自拟」）</label>' +
         '          <div id="lcl2_rain_tones" class="lcl2-chips"></div>' +
+        '          <details id="lcl2_rain_depot" class="lcl2-step-think"><summary class="lcl2-dim">🗂 自拟预设仓<span id="lcl2_rain_depot_n"></span></summary>' +
+        '            <div class="lcl2-dim">上面这几个不对胃口，就自己拟：修仙、甜甜恋爱、职场、末日求生……起个名字，写一段话告诉 God 这种雨是什么样的，存进仓里就多一个口味签，想拟多少拟多少。<span class="lcl2-b">仓是全局的</span>，换聊天、换角色都还在；勾不勾是每个聊天自己的事。说明只给 God 看，不进演员上下文。</div>' +
+        '            <div id="lcl2_rain_depot_list"></div>' +
+        '            <label class="lcl2-label">新拟一个</label>' +
+        '            <input id="lcl2_rain_new_name" class="text_pole" type="text" maxlength="12" placeholder="名字（例：修仙）">' +
+        '            <textarea id="lcl2_rain_new_text" class="text_pole" rows="3" placeholder="写给 God：这种雨是什么样的。例：修仙世界里会有的事——秘境开启、宗门大比、天劫将至、仇家寻上山门、一件来历不明的法宝认主。有机缘也要有劫数，别写成纯打怪升级。"></textarea>' +
+        '            <div class="lcl2-row"><button id="lcl2_rain_new_add" type="button" class="menu_button lcl2-manual">＋ 存进仓里</button></div>' +
+        '            <label class="checkbox_label"><input id="lcl2_rain_no_builtin" type="checkbox"><span>收起内置的八个（只用我自己拟的）</span></label>' +
+        '          </details>' +
         '          <label class="lcl2-label">还想说的（只给 God 看：想看的桥段、想见的人、绝对不要的）</label>' +
         '          <textarea id="lcl2_rain_taste" class="text_pole" rows="3" placeholder="例：多来点修罗场，他的前任和我的青梅最好撞在同一张桌上。可以离谱，但不要死人，不要失忆梗。"></textarea>' +
         '          <div class="lcl2-grid">' +
@@ -4150,12 +4163,66 @@
             if (rb) { rb.blind = !!$(this).prop('checked'); saveStory(); renderRainPanel(true); renderOnAir(); }
         });
         $root.on('click', '#lcl2_rain_tones .lcl2-chip', function () {
+            if ($(this).attr('data-add')) {   // 「＋ 自拟」：打开仓，光标放进名字栏
+                $('#lcl2_rain_depot').prop('open', true);
+                var el = document.getElementById('lcl2_rain_new_name');
+                if (el) { try { el.scrollIntoView({ block: 'center' }); } catch (e) { } el.focus(); }
+                return;
+            }
             var rb = rainBook(); if (!rb) return;
-            var tone = String($(this).data('tone') || '');
+            var tone = String($(this).attr('data-tone') || '');
             var at = rb.tones.indexOf(tone);
-            if (at >= 0) rb.tones.splice(at, 1); else if (RAIN_TONES.indexOf(tone) >= 0) rb.tones.push(tone);
+            if (at >= 0) rb.tones.splice(at, 1); else if (RAIN_TONES.indexOf(tone) >= 0 || findRainPreset(tone)) rb.tones.push(tone);
             saveStory();
             renderRainPanel();
+            renderGuide();
+        });
+        /* ---- 自拟预设仓 ---- */
+        $root.on('click', '#lcl2_rain_new_add', function () {
+            var res = addRainPreset($('#lcl2_rain_new_name').val(), $('#lcl2_rain_new_text').val());
+            if (typeof res === 'string') return toast(res, 'warning');
+            $('#lcl2_rain_new_name').val(''); $('#lcl2_rain_new_text').val('');
+            // 刚拟的多半就是现在想玩的：顺手替这个聊天勾上
+            var rb = rainBook();
+            if (rb && rb.tones.indexOf(res.id) < 0) { rb.tones.push(res.id); saveStory(); }
+            toast('「' + res.name + '」存进仓里了，已替这个聊天勾上', 'success');
+            renderRainPanel(true);
+            renderGuide();
+        });
+        $root.on('change', '.lcl2-depot-f', function () {
+            var p = findRainPreset(String($(this).closest('.lcl2-depot-item').attr('data-id')));
+            if (!p) return;
+            var f = String($(this).attr('data-f'));
+            if (f === 'name') {
+                var name = trim(String($(this).val() || '')).slice(0, RAIN_PRESET_NAME_MAX);
+                if (!name) { toast('名字不能空着。不要它了就点 ✕', 'warning'); $(this).val(p.name); return; }
+                if (name !== p.name && rainPresetNameTaken(name, p.id)) { toast('已经有一个叫「' + name + '」的签了，换个名字', 'warning'); $(this).val(p.name); return; }
+                p.name = name;
+            } else if (f === 'text') {
+                p.text = trim(String($(this).val() || '')).slice(0, RAIN_PRESET_TEXT_MAX);
+            } else return;
+            saveSettings();
+            renderRainPanel();
+        });
+        $root.on('blur', '.lcl2-depot-f', function () {
+            setTimeout(function () {
+                if (depotDirty && !$('#lcl2_rain_depot_list').find('textarea:focus, input:focus').length) renderRainPanel(true);
+            }, 0);
+        });
+        $root.on('click', '.lcl2-depot-del', function () {
+            var id = String($(this).closest('.lcl2-depot-item').attr('data-id'));
+            var p = findRainPreset(id);
+            if (!p) return;
+            if (!window.confirm('把「' + p.name + '」从仓里删掉？所有聊天里勾着它的地方都会失效。')) return;
+            removeRainPreset(id);
+            toast('「' + p.name + '」删掉了', 'info');
+            renderRainPanel(true);
+            renderGuide();
+        });
+        $root.on('change', '#lcl2_rain_no_builtin', function () {
+            settings().rain_no_builtin = !!$(this).prop('checked');
+            saveSettings();
+            renderRainPanel(true);
             renderGuide();
         });
         $root.on('click', '#lcl2_rain_start', rainStart);
@@ -6279,6 +6346,88 @@
         return clamp(parseInt(rb.every, 10) || RAIN_DEFAULT_EVERY, 1, 99);
     }
 
+    /* ---- 自拟预设仓（v3.14） ----
+     * 一个预设 = 一个名字 + 一段写给 God 的说明。名字变成一个口味签；说明只进 God 请求。
+     * rain_book.tones 里存的是「键」：内置的存名字本身，自拟的存 id——
+     * 这样改名不会让别的聊天里勾着的签失联，删掉的签在别的聊天里自动失效（解析时对不上就丢）。 */
+    var RAIN_PRESET_MAX = 60;
+    var RAIN_PRESET_NAME_MAX = 12;
+    var RAIN_PRESET_TEXT_MAX = 600;
+
+    function rainPresets() {
+        var s = settings();
+        if (!isArray(s.rain_presets)) s.rain_presets = [];
+        return s.rain_presets;
+    }
+
+    function findRainPreset(id) {
+        var list = rainPresets();
+        for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
+        return null;
+    }
+
+    /* 这个聊天勾了哪些调子，解析成 [{ key, name, text, own }]，按勾选的先后。
+     * 内置的被收起时不算；仓里已经删掉的自拟签不算。 */
+    function rainPicks(rb) {
+        var out = [];
+        var hideBuiltin = !!settings().rain_no_builtin;
+        var tones = (rb && isArray(rb.tones)) ? rb.tones : [];
+        for (var i = 0; i < tones.length; i++) {
+            var key = String(tones[i]);
+            if (RAIN_TONES.indexOf(key) >= 0) {
+                if (!hideBuiltin) out.push({ key: key, name: key, text: '', own: false });
+                continue;
+            }
+            var p = findRainPreset(key);
+            if (p && trim(p.name)) out.push({ key: key, name: trim(p.name), text: trim(p.text), own: true });
+        }
+        return out;
+    }
+
+    function rainPickNames(rb) {
+        return rainPicks(rb).map(function (p) { return p.name; });
+    }
+
+    /* 名字撞了就不收：两个同名的签，God 和你都分不清勾的是哪个。excludeId 是改名时的自己。 */
+    function rainPresetNameTaken(name, excludeId) {
+        if (RAIN_TONES.indexOf(name) >= 0) return true;
+        var list = rainPresets();
+        for (var i = 0; i < list.length; i++) if (list[i].id !== excludeId && trim(list[i].name) === name) return true;
+        return false;
+    }
+
+    /* 成功返回新预设；不收返回一句原因（字符串）。 */
+    function addRainPreset(name, text) {
+        name = trim(name).slice(0, RAIN_PRESET_NAME_MAX);
+        text = trim(text).slice(0, RAIN_PRESET_TEXT_MAX);
+        if (!name) return '先给它起个名字';
+        var list = rainPresets();
+        if (list.length >= RAIN_PRESET_MAX) return '仓里已经有 ' + RAIN_PRESET_MAX + ' 个了，先删几个不用的';
+        if (rainPresetNameTaken(name, null)) return '已经有一个叫「' + name + '」的签了，换个名字';
+        var p = { id: uid('rp'), name: name, text: text };
+        list.push(p);
+        saveSettings();
+        return p;
+    }
+
+    function removeRainPreset(id) {
+        var list = rainPresets();
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].id === id) {
+                var gone = list.splice(i, 1)[0];
+                saveSettings();
+                // 这个聊天里勾着的顺手摘掉；别的聊天里的在解析时自动失效
+                var rb = rainBook();
+                if (rb) {
+                    var at = rb.tones.indexOf(id);
+                    if (at >= 0) { rb.tones.splice(at, 1); saveStory(); }
+                }
+                return gone;
+            }
+        }
+        return null;
+    }
+
     // 雨的日志记进雾林日志：同一页，同一本
     function rainLog(msg) { mistLog(msg); }
 
@@ -6387,7 +6536,14 @@
     function rainUserPrompt(rb, m, mode) {
         var parts = [], i;
         var want = [];
-        if (rb.tones.length) want.push('勾选的调子：' + rb.tones.join('、') + '（一场只挑一种）');
+        var picks = rainPicks(rb);
+        if (picks.length) {
+            want.push('勾选的调子：' + picks.map(function (p) { return p.name; }).join('、') + (picks.length > 1 ? '（一场只挑一种）' : ''));
+            // 自拟的签带着玩家亲手写的说明：那就是这种雨的定义
+            var notes = [];
+            for (i = 0; i < picks.length; i++) if (picks[i].own && picks[i].text) notes.push('· ' + picks[i].name + '：' + picks[i].text);
+            if (notes.length) want.push('其中玩家自拟的调子，是这个意思（照着它下）：\n' + notes.join('\n'));
+        }
         if (trim(rb.taste)) want.push(trim(rb.taste));
         parts.push('【玩家想淋什么雨】\n' + (want.length ? want.join('\n') : '（玩家没写，也没勾。那就写你自己最想玩的。）'));
         if (m.card) parts.push('【角色卡（全部）】\n' + m.card);
@@ -6416,7 +6572,8 @@
             }
             parts.push('【下过的雨（从旧到新；不要重复，可以接着发酵）】\n' + lines.join('\n'));
             var n = past.length;
-            if (n >= 2 && trim(past[n - 1].tone) && past[n - 1].tone === past[n - 2].tone) {
+            // 只勾了一种的人就是只想淋这一种：不催它换
+            if (picks.length !== 1 && n >= 2 && trim(past[n - 1].tone) && past[n - 1].tone === past[n - 2].tone) {
                 parts.push('最近两场都是「' + past[n - 1].tone + '」。这一场换一种调子。');
             }
         }
@@ -6549,7 +6706,7 @@
         rb.planned = null;
         rb.active = null;
         rb.used = false;
-        rainLog('🌧 开雨。每 ' + rainEvery(rb) + ' 轮一场' + (rb.tones.length ? '，调子：' + rb.tones.join('、') : '，调子随 God') + '。God 正在读料，写第一场……');
+        rainLog('🌧 开雨。每 ' + rainEvery(rb) + ' 轮一场' + (rainPickNames(rb).length ? '，调子：' + rainPickNames(rb).join('、') : '，调子随 God') + '。God 正在读料，写第一场……');
         saveStory();
         askRainGod('now').catch(function () { });
     }
@@ -6704,12 +6861,18 @@
         $('#lcl2_rain_blind').prop('checked', !!rb.blind);
 
         var chips = '';
-        for (var c = 0; c < RAIN_TONES.length; c++) {
-            var onChip = rb.tones.indexOf(RAIN_TONES[c]) >= 0;
-            chips += '<button type="button" class="lcl2-chip' + (onChip ? ' lcl2-chip-on' : '') + '" data-tone="' + esc(RAIN_TONES[c]) + '" aria-pressed="' + (onChip ? 'true' : 'false') + '">' + esc(RAIN_TONES[c]) + '</button>';
-        }
+        var chipOf = function (key, label, own) {
+            var onChip = rb.tones.indexOf(key) >= 0;
+            return '<button type="button" class="lcl2-chip' + (own ? ' lcl2-chip-own' : '') + (onChip ? ' lcl2-chip-on' : '') + '" data-tone="' + esc(key) + '" aria-pressed="' + (onChip ? 'true' : 'false') + '">' + esc(label) + '</button>';
+        };
+        if (!settings().rain_no_builtin) for (var c = 0; c < RAIN_TONES.length; c++) chips += chipOf(RAIN_TONES[c], RAIN_TONES[c], false);
+        var own = rainPresets();
+        for (var o = 0; o < own.length; o++) if (trim(own[o].name)) chips += chipOf(own[o].id, trim(own[o].name), true);
+        chips += '<button type="button" class="lcl2-chip lcl2-chip-add" data-add="1" title="打开自拟预设仓，自己拟一个">＋ 自拟</button>';
         var $chips = $('#lcl2_rain_tones');
         if ($chips.data('html') !== chips) { $chips.html(chips).data('html', chips); }
+        $('#lcl2_rain_no_builtin').prop('checked', !!settings().rain_no_builtin);
+        renderRainDepot(rb, force);
 
         renderRainTrail(rb);
 
@@ -6741,6 +6904,32 @@
             + '<textarea class="lcl2-rain-f text_pole" data-f="seed" rows="2">' + esc(d.seed) + '</textarea></details>'
             + '<div class="lcl2-dim">' + (staged ? '改了立刻重新贴上。' : '改了就按改过的落。') + '不想要这一场：点「这一场不要」，或「现在下一场」让 God 重写。</div>'
             + '</div>');
+    }
+
+    /* 自拟预设仓的列表。正在里面打字时不重画（重画会连光标带内容一起抹掉）。 */
+    var depotDirty = false;
+
+    function renderRainDepot(rb, force) {
+        var $list = $('#lcl2_rain_depot_list');
+        if (!$list.length) return;
+        var list = rainPresets();
+        $('#lcl2_rain_depot_n').text(list.length ? ('（' + list.length + ' 个）') : '');
+        if (!force && $list.find('textarea:focus, input:focus').length) { depotDirty = true; return; }
+        depotDirty = false;
+        if (!list.length) { $list.html('<div class="lcl2-dim">（仓里还是空的。在下面拟第一个。）</div>'); return; }
+        var html = '';
+        for (var i = 0; i < list.length; i++) {
+            var p = list[i];
+            var picked = !!rb && rb.tones.indexOf(p.id) >= 0;
+            html += '<div class="lcl2-depot-item" data-id="' + esc(p.id) + '">'
+                + '<div class="lcl2-clue-head">自拟 ' + (i + 1)
+                + (picked ? ' <span class="lcl2-badge lcl2-badge-active">这个聊天勾着</span>' : '')
+                + '<span class="lcl2-depot-del" role="button" title="从仓里删掉">✕</span></div>'
+                + '<input type="text" class="lcl2-depot-f text_pole" data-f="name" maxlength="' + RAIN_PRESET_NAME_MAX + '" value="' + esc(p.name) + '" placeholder="名字">'
+                + '<textarea class="lcl2-depot-f text_pole" data-f="text" rows="3" placeholder="写给 God：这种雨是什么样的（可以空着，只留名字）">' + esc(p.text) + '</textarea>'
+                + '</div>';
+        }
+        $list.html(html);
     }
 
     function renderRainTrail(rb) {
@@ -6932,7 +7121,7 @@
             var mb = st.mist_book, rb = st.rain_book;
             if ((isObject(mb) && mb.on) || (isObject(rb) && rb.on)) return null;
             steps.push({ label: '接连接', sec: 'mist.conn', done: !!trim(s.mist_api.url) });
-            steps.push({ label: '挑口味', sec: 'mist.rain', done: !!(isObject(rb) && ((isArray(rb.tones) && rb.tones.length) || trim(rb.taste))) });
+            steps.push({ label: '挑口味', sec: 'mist.rain', done: !!(isObject(rb) && (rainPicks(rb).length || trim(rb.taste))) });
             steps.push({ label: '开雨', sec: 'mist.rain', done: false });
         } else return null;
         var cur = -1, i;
@@ -7054,7 +7243,15 @@
         }
         if (mb) out.mist = { premise: mb.premise || '', interval: mb.interval };
         // 雨只搬口味，不搬雨迹：下过的雨是那个聊天里发生过的事
-        if (rb) out.rain = { taste: rb.taste || '', tones: (rb.tones || []).slice(0), every: rb.every };
+        // 自拟的签按「名字 + 说明」带走，不带 id：换一个酒馆，那边的仓里没有这个 id
+        if (rb) {
+            var picked = rainPicks(rb), builtin = [], ownDefs = [];
+            for (i = 0; i < picked.length; i++) {
+                if (picked[i].own) ownDefs.push({ name: picked[i].name, text: picked[i].text });
+                else builtin.push(picked[i].name);
+            }
+            out.rain = { taste: rb.taste || '', tones: builtin, own: ownDefs, every: rb.every };
+        }
         return JSON.stringify(out, null, 1);
     }
 
@@ -7115,8 +7312,16 @@
             mist = { premise: String(obj.mist.premise), interval: clamp(parseInt(obj.mist.interval, 10) || 4, 1, 99) };
         }
         var rain = null;
-        if (isObject(obj.rain) && (trim(obj.rain.taste) || (isArray(obj.rain.tones) && obj.rain.tones.length))) {
-            rain = { taste: typeof obj.rain.taste === 'string' ? obj.rain.taste.slice(0, 2000) : '', tones: strList(obj.rain.tones, 12), every: clamp(parseInt(obj.rain.every, 10) || 3, 1, 99) };
+        var rainOwn = [];
+        if (isObject(obj.rain) && isArray(obj.rain.own)) {
+            for (i = 0; i < obj.rain.own.length && rainOwn.length < 60; i++) {
+                x = obj.rain.own[i];
+                if (!isObject(x) || typeof x.name !== 'string' || !trim(x.name)) continue;
+                rainOwn.push({ name: trim(x.name).slice(0, 12), text: typeof x.text === 'string' ? trim(x.text).slice(0, 600) : '' });
+            }
+        }
+        if (isObject(obj.rain) && (trim(obj.rain.taste) || (isArray(obj.rain.tones) && obj.rain.tones.length) || rainOwn.length)) {
+            rain = { taste: typeof obj.rain.taste === 'string' ? obj.rain.taste.slice(0, 2000) : '', tones: strList(obj.rain.tones, 12), own: rainOwn, every: clamp(parseInt(obj.rain.every, 10) || 3, 1, 99) };
         }
         if (!acts.length && !steps.length && !veil && !mist && !rain) throw new Error('这段里是空的，没有可导入的东西。');
         return {
@@ -7225,8 +7430,20 @@
         if (rb) {
             rb.taste = board.rain.taste;
             rb.tones = board.rain.tones.filter(function (t) { return RAIN_TONES.indexOf(t) >= 0; });
+            // 自拟的签：仓里有同名的就用那个（不覆盖你现在的说明），没有就存一个新的
+            var ownIn = board.rain.own || [], added = 0;
+            for (i = 0; i < ownIn.length; i++) {
+                var have = null, list = rainPresets();
+                for (var q = 0; q < list.length; q++) if (trim(list[q].name) === ownIn[i].name) { have = list[q]; break; }
+                if (!have) {
+                    var made = addRainPreset(ownIn[i].name, ownIn[i].text);
+                    if (typeof made === 'string') continue;   // 撞了内置名 / 仓满了：跳过这一个
+                    have = made; added++;
+                }
+                if (rb.tones.indexOf(have.id) < 0) rb.tones.push(have.id);
+            }
             rb.every = board.rain.every;
-            rainLog('导入雨的口味。雨迹不动；下一场 God 按新口味写。');
+            rainLog('导入雨的口味' + (added ? '，自拟预设仓多了 ' + added + ' 个' : '') + '。雨迹不动；下一场 God 按新口味写。');
             what.push('雨的口味');
         }
         saveStory();
@@ -7610,7 +7827,7 @@
             var wantAct = $('#lcl2_move_act').prop('checked') && ab && (ab.acts.length || (sb && sb.steps.length));
             var third = $('#lcl2_move_mist').prop('checked');
             var wantForest = third && mb && trim(mb.premise);
-            var wantRain = third && rb && (rb.tones.length || trim(rb.taste));
+            var wantRain = third && rb && (rainPicks(rb).length || trim(rb.taste));
             var wantMist = wantForest || wantRain;
             if (!wantVeil && !wantAct && !wantMist) return toast('勾上的这几样在这个聊天里都还是空的，没东西可搬', 'warning');
             var text = packBoard(wantAct ? ab : null, wantAct ? sb : null, wantVeil ? st : null, wantForest ? mb : null, wantRain ? rb : null);
@@ -7640,7 +7857,7 @@
             if (board.steps.length && sb.steps.length) over.push('现有的 ' + sb.steps.length + ' 步');
             if (board.mist && trim(mb.premise)) over.push('第三幕现有的世界底稿');
             var rb0 = board.rain ? rainBook() : null;
-            if (rb0 && (rb0.tones.length || trim(rb0.taste))) over.push('第三幕现有的雨的口味');
+            if (rb0 && (rainPicks(rb0).length || trim(rb0.taste))) over.push('第三幕现有的雨的口味');
             if (over.length && !window.confirm('导入会覆盖：\n· ' + over.join('\n· ') + '\n\n确定？')) return;
             if (importBoard(board)) { $('#lcl2_board_text').val(''); renderPanel(); }
         });

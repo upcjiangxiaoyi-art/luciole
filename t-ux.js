@@ -25,8 +25,22 @@ var ONAIR_CHANNELS = [[INJECT_KEY_RAIN, '剧情雨', '第三幕 · 贴耳'], [IN
   [INJECT_KEY_ACT, '幕本', '第二幕 · 常驻'], [INJECT_KEY_MIST, '此刻所在', '第三幕 · 常驻']];
 var USAGE_ORDER = ['编译 / 习性单', '调度员', 'God（帷幕）', '切星 / 想步骤', '领航员', 'God（雾林）', 'God（剧情雨）'];
 var RAIN_TONES = ['狗血', '天马行空', '搞笑', '修罗场', '虐心', '发糖', '惊悚', '奇遇'];
-var rbk = null;
+var rbk = null, depot = [], depotSeq = 0;
 function rainBook() { return rbk; }
+// 自拟预设仓：这里只验搬家，仓本身的规矩在 t-rain.js
+function rainPresets() { return depot; }
+function rainPicks(rb) {
+  var out = [];
+  (rb && rb.tones || []).forEach(function (k) {
+    if (RAIN_TONES.indexOf(k) >= 0) return out.push({ key: k, name: k, text: '', own: false });
+    depot.forEach(function (p) { if (p.id === k) out.push({ key: k, name: p.name, text: p.text, own: true }); });
+  });
+  return out;
+}
+function addRainPreset(name, text) {
+  if (RAIN_TONES.indexOf(name) >= 0) return '撞内置名';
+  var p = { id: 'rp_' + (++depotSeq), name: name, text: text }; depot.push(p); return p;
+}
 function rainLog(m) { mistLogs.push(m); }
 var air = {}, mb = null, veilLogs = [], mistLogs = [], cleared = 0, chatTok = 'A';
 function onAirNow(key) { return air[key] || { text: '', depth: null }; }
@@ -104,6 +118,8 @@ s.mist_api.url = 'https://g'; st.mist_book = { on: false, premise: '无限流' }
 eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味← 开雨', '只写了雾林底稿：不算挑过口味（林子是可选的，不催）');
 st.rain_book = { on: false, tones: ['狗血'], taste: '' };
 eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味✓ 开雨←', '勾了调子：轮到开雨');
+st.rain_book = { on: false, tones: ['rp_早就删了的'], taste: '' };
+eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味← 开雨', '勾着的签在仓里已经没有了：不算挑过');
 st.rain_book = { on: false, tones: [], taste: '多来点修罗场' };
 eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味✓ 开雨←', '只写了一句想看的：也算挑过');
 st.rain_book.on = true;
@@ -225,11 +241,26 @@ var rp = packBoard(null, null, null, null, srcRain);
 eq(rp.indexOf('未婚妻') < 0 && rp.indexOf('停电') < 0 && rp.indexOf('s_round') < 0, true, '雨的包不带雨迹、台上那场和轮数');
 b = unpackBoard(rp);
 eq([b.rain.taste, b.rain.tones, b.rain.every, b.acts.length, b.mist], ['多来点修罗场', ['狗血', '搞笑'], 2, 0, null], '只带了雨的口味的包也认');
-eq(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { taste: 'x', tones: 'no', every: 999 } })).rain, { taste: 'x', tones: [], every: 99 }, '雨的口味乱写：夹回合法值');
+eq(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { taste: 'x', tones: 'no', every: 999 } })).rain, { taste: 'x', tones: [], own: [], every: 99 }, '雨的口味乱写：夹回合法值');
 target(); st = freshStory(); rbk = { on: false, taste: '旧的', tones: ['虐心'], every: 5, drops: [{ name: '老雨' }] }; mistLogs = [];
 eq(importBoard(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { taste: '新的', tones: ['搞笑', '不存在的调子'], every: 2 } }))), true, '导入雨的口味');
 eq([rbk.taste, rbk.tones, rbk.every, rbk.drops.length, /导入雨的口味/.test(mistLogs[0])], ['新的', ['搞笑'], 2, 1, true], '口味换掉、不认识的调子丢掉、雨迹不动、记进雾林日志');
-rbk = null; mistLogs = [];
+// v3.14 自拟预设仓：搬家按「名字 + 说明」带，不带 id
+depot = [{ id: 'rp_a', name: '修仙', text: '秘境、天劫' }, { id: 'rp_b', name: '甜甜恋爱', text: '' }, { id: 'rp_c', name: '没勾的', text: '不该被带走' }];
+rp = packBoard(null, null, null, null, { taste: '', tones: ['狗血', 'rp_a', 'rp_b', 'rp_没了'], every: 3 });
+eq([rp.indexOf('rp_a') < 0, rp.indexOf('不该被带走') < 0], [true, true], '自拟的签打包：不带 id，没勾的不带');
+b = unpackBoard(rp);
+eq([b.rain.tones, b.rain.own], [['狗血'], [{ name: '修仙', text: '秘境、天劫' }, { name: '甜甜恋爱', text: '' }]], '包里：内置的带名字，自拟的带名字和说明');
+eq(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { own: [{ name: '只有自拟' }, { name: '  ' }, 'x', { text: '没名字' }] } })).rain.own, [{ name: '只有自拟', text: '' }], '只带了自拟签的包也认；乱写的条目丢掉');
+target(); st = freshStory(); mistLogs = [];
+depot = [{ id: 'rp_x', name: '修仙', text: '我这边自己写的说明' }]; depotSeq = 0;
+rbk = { on: false, taste: '', tones: [], every: 3, drops: [] };
+eq(importBoard(b), true, '导入带自拟签的包');
+eq([depot.length, depot[0].text, depot[1].name, rbk.tones, /自拟预设仓多了 1 个/.test(mistLogs[0])], [2, '我这边自己写的说明', '甜甜恋爱', ['狗血', 'rp_x', 'rp_1'], true],
+  '仓里有同名的就用现成的（不覆盖你写的说明），没有的存一个新的；这个聊天都勾上');
+eq(importBoard(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { taste: 'x', own: [{ name: '狗血', text: '撞内置名' }] } }))), true, '包里的自拟签撞了内置名：跳过它，别的照常导入');
+eq([depot.length, rbk.tones], [2, []], '撞名的没进仓');
+rbk = null; depot = []; mistLogs = [];
 src.config.run_mode = 'supervise';
 eq(unpackBoard(packBoard(null, null, src, null)).veil.clues.length, 0, 'AI 监督的线索是 God 现场写的，不当备料搬走');
 src.config.run_mode = 'smart';

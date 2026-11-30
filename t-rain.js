@@ -25,14 +25,17 @@ function grabVar(name) {
 var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMacro', 'recoverJsonObject', 'assertNotUpstreamRefusal',
   'forbidLeakCheck', 'boundedText', 'tagList', 'escapeReg', 'cleanMessageText', 'stripHtmlTags', 'floorSummary', 'storyDigest',
   'characterCardFullText', 'userPersonaText',
+  'rainPresets', 'findRainPreset', 'rainPicks', 'rainPickNames', 'rainPresetNameTaken', 'addRainPreset', 'removeRainPreset',
   'blankRainBook', 'rainEvery', 'rainDropText', 'rainLeak', 'rainInjectActive', 'rainGatherMaterials', 'rainReadLine', 'rainUserPrompt',
   'looseRainFields', 'parseRainDrop', 'retireDrop', 'stageDrop', 'askRainGod', 'rainStart', 'rainNow', 'rainSkip', 'rainStop', 'rainReset',
   'rainOnUserMessage', 'rainOnAiMessage', 'rainOnChatChanged', 'currentScene'];
-var code = ['RAIN_DEFAULT_EVERY', 'RAIN_TEXT_MAX', 'RAIN_KEEP', 'RAIN_LIMITS', 'RAIN_TRAILER'].map(grabVar).join('\n') + '\n' + fns.map(grab).join('\n');
+var code = ['RAIN_DEFAULT_EVERY', 'RAIN_TEXT_MAX', 'RAIN_KEEP', 'RAIN_TONES', 'RAIN_LIMITS', 'RAIN_TRAILER', 'RAIN_PRESET_MAX', 'RAIN_PRESET_NAME_MAX', 'RAIN_PRESET_TEXT_MAX'].map(grabVar).join('\n') + '\n' + fns.map(grab).join('\n');
 
 var logs = [], toasts = [], injected = '', apiCalls = [], apiReply, chatTok = 'A', on = true, secret = '';
 var book, storyObj, rainFlight = null, rainLastRead = null;
-var sets = { rain_sum_tags: '摘要, summary, 小结, 总结', rain_full_n: 4, ctx_strip: 'thinking, think', ctx_prefer: '' };
+var sets = { rain_sum_tags: '摘要, summary, 小结, 总结', rain_full_n: 4, ctx_strip: 'thinking, think', ctx_prefer: '', rain_presets: [], rain_no_builtin: false };
+var savedSettings = 0;
+function saveSettings() { savedSettings++; }
 var tavern = { chat: [], characters: [], characterId: 0, name1: '阿江', powerUserSettings: { persona_description: '一个嘴硬的画师' } };
 function settings() { return sets; }
 function ctx() { return tavern; }
@@ -165,6 +168,41 @@ up = rainUserPrompt(book, mat, 'plan');
 eq([up.indexOf('【世界底稿（玩家写给你的）】\n无限流') > 0, up.indexOf('地方：夜班医院') > 0, up.indexOf('雨不要替他们达成它）：找到出口') > 0], [true, true, true], '人在林中：底稿和环境卡也给它，出口条件只给它看');
 eq(/⚠/.test(rainReadLine({ card: 'x', persona: '', world: '', stats: { tagged: 3, untagged: 2, dropped: 0, recent: 4, hidden: 5, cap: 0 }, cut: [] })), false, '读料汇报：没裁就不报警');
 eq(/⚠ 没有摘要块的楼每层只读了前 300 字；最旧的 2 层装不下；世界书超过上限被截断/.test(rainReadLine({ card: 'x', persona: '', world: '', stats: { tagged: 3, untagged: 9, dropped: 2, recent: 4, cap: 300 }, cut: ['世界书'] })), true, '读料汇报：裁了哪里照实说');
+
+// ---------- 5b. 自拟预设仓 ----------
+fresh(); sets.rain_presets = []; sets.rain_no_builtin = false; savedSettings = 0;
+var xiu = addRainPreset('  修仙  ', '秘境开启、宗门大比、天劫将至。有机缘也要有劫数。');
+var tian = addRainPreset('甜甜恋爱', '');
+eq([typeof xiu, xiu.name, /^rp_/.test(xiu.id), tian.text, sets.rain_presets.length, savedSettings], ['object', '修仙', true, '', 2, 2], '拟两个：存进全局的仓里，说明可以空着只留名字');
+eq([addRainPreset('', 'x'), addRainPreset('修仙', '另一个'), addRainPreset('狗血', '撞内置')], ['先给它起个名字', '已经有一个叫「修仙」的签了，换个名字', '已经有一个叫「狗血」的签了，换个名字'], '没名字、重名、撞内置名：不收，说人话');
+eq(addRainPreset(new Array(40).join('长'), new Array(900).join('字')).name.length, 12, '名字超长截到 12 字');
+eq(sets.rain_presets[2].text.length, 600, '说明超长截到 600 字');
+sets.rain_presets.pop();
+var keep = sets.rain_presets.slice(0);
+for (var z = 0; sets.rain_presets.length < 60; z++) sets.rain_presets.push({ id: 'rp_fill' + z, name: '填' + z, text: '' });
+eq(/已经有 60 个了/.test(addRainPreset('第六十一个', '')), true, '仓有上限：满了说清楚');
+sets.rain_presets = keep;
+book.tones = ['狗血', xiu.id, 'rp_早就删了的', tian.id];
+eq(rainPicks(book).map(function (p) { return p.name + (p.own ? '*' : ''); }), ['狗血', '修仙*', '甜甜恋爱*'], '勾选解析：内置和自拟混着勾，仓里已经没有的自动失效');
+up = rainUserPrompt(book, { card: '', persona: '', world: '', digest: '', recent: '' }, 'plan');
+eq([up.indexOf('勾选的调子：狗血、修仙、甜甜恋爱（一场只挑一种）') > 0, up.indexOf('其中玩家自拟的调子，是这个意思（照着它下）：\n· 修仙：秘境开启、宗门大比、天劫将至。有机缘也要有劫数。') > 0, up.indexOf('· 甜甜恋爱') < 0, up.indexOf('rp_') < 0], [true, true, true, true],
+  'God 请求：自拟的名字进调子列表，写了说明的附上说明；只有名字的不硬凑说明；id 不外露');
+xiu.name = '修真';
+eq(rainPickNames(book), ['狗血', '修真', '甜甜恋爱'], '改名：勾着的签跟着改，不失联（存的是 id）');
+xiu.name = '修仙';
+sets.rain_no_builtin = true;
+eq(rainPickNames(book), ['修仙', '甜甜恋爱'], '收起内置：内置的不算，只剩自拟的');
+sets.rain_no_builtin = false;
+book.tones = [tian.id];
+book.drops = [{ name: 'a', tone: '甜甜恋爱', text: 'x', seed: '', round: 1 }, { name: 'b', tone: '甜甜恋爱', text: 'y', seed: '', round: 2 }];
+up = rainUserPrompt(book, { card: '', persona: '', world: '', digest: '', recent: '' }, 'plan');
+eq([up.indexOf('勾选的调子：甜甜恋爱\n') > 0 || /勾选的调子：甜甜恋爱$/m.test(up), up.indexOf('这一场换一种调子') < 0], [true, true], '只勾了一种：就是只想淋这一种，不催 God 换调子');
+book.tones = [tian.id, xiu.id];
+eq(rainUserPrompt(book, { card: '', persona: '', world: '', digest: '', recent: '' }, 'plan').indexOf('最近两场都是「甜甜恋爱」。这一场换一种调子。') > 0, true, '勾了两种又连下两场同一种：照常提醒换');
+var gone = removeRainPreset(tian.id);
+eq([gone.name, sets.rain_presets.length, book.tones, rainPickNames(book)], ['甜甜恋爱', 1, [xiu.id], ['修仙']], '从仓里删掉：这个聊天里勾着的顺手摘掉');
+eq(removeRainPreset('rp_不存在'), null, '删一个不存在的：不炸');
+sets.rain_presets = [];
 
 // ---------- 6. 流程 ----------
 function round() { rainOnUserMessage(); rainOnAiMessage(); }
