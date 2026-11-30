@@ -20,10 +20,14 @@ var fns = ['trim', 'clamp', 'isObject', 'isArray', 'uid', 'nowIso', 'forbidLeakC
   'onAirRows', 'tally', 'usageRole', 'usageRows', 'kchars', 'floorNoteFor', 'isRegenDelete', 'isContinueWish', 'stepContinueWish'];
 var REGEN_WINDOW_MS = 5000;
 var PROSE_LEAK_WINDOW = 8, SECRET_OVERLAP_WINDOW = 12, CONTINUE_MARK = '【续】';
-var INJECT_KEY = 'k_clue', INJECT_KEY_ACT = 'k_act', INJECT_KEY_BRIEF = 'k_brief', INJECT_KEY_MIST = 'k_mist', INJECT_KEY_STEP = 'k_step';
-var ONAIR_CHANNELS = [[INJECT_KEY_STEP, '剧情步骤', '第二幕 · 贴耳'], [INJECT_KEY, '线索', '第一幕'], [INJECT_KEY_BRIEF, '随身须知', '手动 · 一次性'],
+var INJECT_KEY = 'k_clue', INJECT_KEY_ACT = 'k_act', INJECT_KEY_BRIEF = 'k_brief', INJECT_KEY_MIST = 'k_mist', INJECT_KEY_STEP = 'k_step', INJECT_KEY_RAIN = 'k_rain';
+var ONAIR_CHANNELS = [[INJECT_KEY_RAIN, '剧情雨', '第三幕 · 贴耳'], [INJECT_KEY_STEP, '剧情步骤', '第二幕 · 贴耳'], [INJECT_KEY, '线索', '第一幕'], [INJECT_KEY_BRIEF, '随身须知', '手动 · 一次性'],
   [INJECT_KEY_ACT, '幕本', '第二幕 · 常驻'], [INJECT_KEY_MIST, '此刻所在', '第三幕 · 常驻']];
-var USAGE_ORDER = ['编译 / 习性单', '调度员', 'God（帷幕）', '切星 / 想步骤', '领航员', 'God（雾林）'];
+var USAGE_ORDER = ['编译 / 习性单', '调度员', 'God（帷幕）', '切星 / 想步骤', '领航员', 'God（雾林）', 'God（剧情雨）'];
+var RAIN_TONES = ['狗血', '天马行空', '搞笑', '修罗场', '虐心', '发糖', '惊悚', '奇遇'];
+var rbk = null;
+function rainBook() { return rbk; }
+function rainLog(m) { mistLogs.push(m); }
 var air = {}, mb = null, veilLogs = [], mistLogs = [], cleared = 0, chatTok = 'A';
 function onAirNow(key) { return air[key] || { text: '', depth: null }; }
 function mistBook() { return mb; }
@@ -39,7 +43,7 @@ var BOARD_TAG = 'luciole-storyboard';
 var ALERT_TTL_MS = 15 * 60 * 1000;
 var alerts = { veil: null, act: null, mist: null };
 var compileState = { running: false }, habitsState = { running: false }, splitState = { running: false }, stepSplitState = { running: false };
-var planFlight = null, pilotFlight = null, mistFlight = null;
+var planFlight = null, pilotFlight = null, mistFlight = null, rainFlight = null;
 var on = true, secret = '', ab, sb, st, logs = [], toasts = [], renders = 0;
 function isOn() { return on; }
 function story() { return st; }
@@ -95,11 +99,17 @@ st.act_book = { locked: false, acts: [] }; st.step_book = { steps: [{ name: 'x',
 eq(guideSteps('act', st, s), null, '只玩剧情步骤的人不被催着备幕本');
 
 st = freshStory(); s = freshSettings();
-eq(shape(guideSteps('mist', st, s)), '接连接← 写底稿 入林', '第三幕：从接连接开始');
+eq(shape(guideSteps('mist', st, s)), '接连接← 挑口味 开雨', '第三幕：主路是剧情雨，从接连接开始');
 s.mist_api.url = 'https://g'; st.mist_book = { on: false, premise: '无限流' };
-eq(shape(guideSteps('mist', st, s)), '接连接✓ 写底稿✓ 入林←', '底稿写了：轮到入林');
-st.mist_book.on = true;
-eq(guideSteps('mist', st, s), null, '入林之后退场');
+eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味← 开雨', '只写了雾林底稿：不算挑过口味（林子是可选的，不催）');
+st.rain_book = { on: false, tones: ['狗血'], taste: '' };
+eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味✓ 开雨←', '勾了调子：轮到开雨');
+st.rain_book = { on: false, tones: [], taste: '多来点修罗场' };
+eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味✓ 开雨←', '只写了一句想看的：也算挑过');
+st.rain_book.on = true;
+eq(guideSteps('mist', st, s), null, '开雨之后退场');
+st.rain_book.on = false; st.mist_book.on = true;
+eq(guideSteps('mist', st, s), null, '只入了林没开雨：也退场');
 eq(guideSteps('nope', st, s), null, '不认识的页不出');
 
 // 2. 撤销放回
@@ -209,6 +219,17 @@ eq(packed.indexOf('"used"') < 0 && packed.indexOf('fired_round') < 0 && packed.i
 b = unpackBoard(packed);
 eq([b.veil.secret === secret, b.veil.banned, b.veil.kind, b.veil.run_mode, b.veil.order_mode, b.veil.intensity, b.veil.interval, b.veil.total_rounds, b.veil.clues.length, b.veil.answer, b.veil.habits.habits[0], b.mist.premise, b.mist.interval, b.acts.length],
   [true, ['亲生', '生母'], 'case', 'smart', 'tiered', 'clear', 7, 80, 2, '是老周', '进屋先看门', '无限流，每处一张规则表', 6, 0], '秘密、禁词、玩法配置、线索、谜底、习性单、世界底稿都在');
+// v3.13：雨只搬口味，不搬雨迹
+var srcRain = { on: true, taste: '多来点修罗场', tones: ['狗血', '搞笑'], every: 2, s_round: 9, drops: [{ name: '未婚妻上门', text: 'x', seed: 'y' }], active: { name: '停电', text: 'z' } };
+var rp = packBoard(null, null, null, null, srcRain);
+eq(rp.indexOf('未婚妻') < 0 && rp.indexOf('停电') < 0 && rp.indexOf('s_round') < 0, true, '雨的包不带雨迹、台上那场和轮数');
+b = unpackBoard(rp);
+eq([b.rain.taste, b.rain.tones, b.rain.every, b.acts.length, b.mist], ['多来点修罗场', ['狗血', '搞笑'], 2, 0, null], '只带了雨的口味的包也认');
+eq(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { taste: 'x', tones: 'no', every: 999 } })).rain, { taste: 'x', tones: [], every: 99 }, '雨的口味乱写：夹回合法值');
+target(); st = freshStory(); rbk = { on: false, taste: '旧的', tones: ['虐心'], every: 5, drops: [{ name: '老雨' }] }; mistLogs = [];
+eq(importBoard(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { taste: '新的', tones: ['搞笑', '不存在的调子'], every: 2 } }))), true, '导入雨的口味');
+eq([rbk.taste, rbk.tones, rbk.every, rbk.drops.length, /导入雨的口味/.test(mistLogs[0])], ['新的', ['搞笑'], 2, 1, true], '口味换掉、不认识的调子丢掉、雨迹不动、记进雾林日志');
+rbk = null; mistLogs = [];
 src.config.run_mode = 'supervise';
 eq(unpackBoard(packBoard(null, null, src, null)).veil.clues.length, 0, 'AI 监督的线索是 God 现场写的，不当备料搬走');
 src.config.run_mode = 'smart';
@@ -259,7 +280,7 @@ now += ALERT_TTL_MS + 1; eq([liveAlert('act'), alerts.act], [null, null], '过�
 function calm() {
   on = true; alerts = { veil: null, act: null, mist: null };
   compileState.running = habitsState.running = splitState.running = stepSplitState.running = false;
-  planFlight = pilotFlight = mistFlight = null; st = freshStory();
+  planFlight = pilotFlight = mistFlight = rainFlight = null; st = freshStory();
 }
 calm(); eq(floaterState(), 'idle', '什么都没挂：灯灭着');
 st = null; eq(floaterState(), 'idle', '没开聊天：灯灭着');
@@ -268,6 +289,8 @@ calm(); st.act_book = { locked: true, finished: false }; eq(floaterState(), 'lit
 st.act_book.finished = true; eq(floaterState(), 'idle', '幕本走完：灯灭');
 calm(); st.step_book = { on: true }; eq(floaterState(), 'lit', '步骤推进：灯亮');
 calm(); st.mist_book = { on: true }; eq(floaterState(), 'lit', '人在林中：灯亮');
+calm(); st.rain_book = { on: true }; eq(floaterState(), 'lit', '雨在下：灯亮');
+calm(); rainFlight = {}; eq(floaterState(), 'busy', 'God 在写雨也算干活');
 calm(); st.status = 'lit'; compileState.running = true; eq(floaterState(), 'busy', '干活压过亮灯');
 calm(); pilotFlight = {}; eq(floaterState(), 'busy', '领航员在路上也算干活');
 calm(); mistFlight = {}; noteAlert('mist', '✗ God 没回来'); eq(floaterState(), 'alert', '报错压过干活');
@@ -276,13 +299,22 @@ on = false; eq(floaterState(), 'off', '拉闸压过一切');
 // 8. 演员此刻耳边
 st = freshStory(); st.config.author_mode = true; air = {};
 var rows = onAirRows(st);
-eq([rows.length, rows.map(function (r) { return r.name; }).join(' '), rows.filter(function (r) { return r.on; }).length], [5, '剧情步骤 线索 随身须知 幕本 此刻所在', 0], '五条通道按离回复的远近排，什么都没挂时全空');
+eq([rows.length, rows.map(function (r) { return r.name; }).join(' '), rows.filter(function (r) { return r.on; }).length], [6, '剧情雨 剧情步骤 线索 随身须知 幕本 此刻所在', 0], '六条通道按离回复的远近排，什么都没挂时全空');
 air[INJECT_KEY] = { text: '【线索】旧账里有一笔银子', depth: 1 }; air[INJECT_KEY_ACT] = { text: '【本段设定】重逢', depth: 2 }; air[INJECT_KEY_STEP] = { text: '   ', depth: 0 };
 rows = onAirRows(st);
-eq([rows[0].on, rows[1].on, rows[1].text, rows[1].depth, rows[3].on, rows[3].depth], [false, true, '【线索】旧账里有一笔银子', 1, true, 2], '挂着的原样列出来；只有空白的算空');
+eq([rows[1].on, rows[2].on, rows[2].text, rows[2].depth, rows[4].on, rows[4].depth], [false, true, '【线索】旧账里有一笔银子', 1, true, 2], '挂着的原样列出来；只有空白的算空');
 st.config.author_mode = false; rows = onAirRows(st);
-eq([rows[1].on, rows[1].hidden, rows[1].text.indexOf('银子') < 0, /盲玩/.test(rows[1].text), rows[3].text], [true, true, true, true, '【本段设定】重逢'], '盲玩模式：线索那一格只说「有一条」，不露原文；别的通道照常');
-eq(onAirRows(null).length, 5, '没开聊天也不炸');
+eq([rows[2].on, rows[2].hidden, rows[2].text.indexOf('银子') < 0, /盲玩/.test(rows[2].text), rows[4].text], [true, true, true, true, '【本段设定】重逢'], '盲玩模式：线索那一格只说「有一条」，不露原文；别的通道照常');
+eq(onAirRows(null).length, 6, '没开聊天也不炸');
+// v3.13 剧情雨：盲淋时这一场落下之前，耳边这一格也不剧透；落过了就不用再藏
+st.config.author_mode = true; air[INJECT_KEY_RAIN] = { text: '【剧情雨】未婚妻上门', depth: 0 };
+st.rain_book = { on: true, blind: false, used: false }; rows = onAirRows(st);
+eq([rows[0].on, rows[0].hidden, rows[0].text], [true, false, '【剧情雨】未婚妻上门'], '不盲淋：雨那一格原样列出来');
+st.rain_book.blind = true; rows = onAirRows(st);
+eq([rows[0].hidden, rows[0].text.indexOf('未婚妻') < 0, /盲淋/.test(rows[0].text)], [true, true, true], '盲淋且还没落下：只说「有一场」');
+st.rain_book.used = true; rows = onAirRows(st);
+eq([rows[0].hidden, rows[0].text], [false, '【剧情雨】未婚妻上门'], '盲淋但已经落过：正文里都演出来了，不再藏');
+delete air[INJECT_KEY_RAIN]; delete st.rain_book;
 
 // 9. 删楼之后问不问
 st = freshStory(); eq(floorNoteFor(st), null, '什么都没跑：删楼不打扰');

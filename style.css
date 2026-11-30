@@ -2037,3 +2037,38 @@ body.reduced-motion .lcl2-firefly { animation: none !important; }
     #lcl2_panel .lcl2-theme-toggle,
     #lcl2_panel .lcl2-close { transition: none !important; }
 }
+
+/* ---- v3.13 剧情雨：口味签 ----
+ * 多选的小签。选中 = 萤火黄底墨字；没选 = 卡面底。
+ * 手机上要点得中：高度不低于 36px，签与签之间留出手指缝。 */
+#lcl2_panel .lcl2-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 6px 0 10px;
+}
+#lcl2_panel .lcl2-chip {
+    min-height: 36px;
+    padding: 4px 12px;
+    border: 2px solid var(--lcl2-line);
+    border-radius: 999px;
+    background: var(--lcl2-card);
+    color: var(--lcl2-ink) !important;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.4;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+#lcl2_panel .lcl2-chip-on {
+    background: var(--lcl2-spot);
+    color: var(--lcl2-on-spot) !important;
+    box-shadow: 2px 2px 0 var(--lcl2-shadow);
+}
+#lcl2_panel .lcl2-chip:focus-visible {
+    outline: 2px solid var(--lcl2-spot);
+    outline-offset: 2px;
+}
+#lcl2_panel #lcl2_rain_drop { margin-top: 10px; }
+#lcl2_panel #lcl2_rain_read { max-height: 320px; overflow: auto; white-space: pre-wrap; }

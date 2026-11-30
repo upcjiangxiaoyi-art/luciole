@@ -40,7 +40,8 @@ function buildPrompt() { return 'sys'; }
 function powerGate() { return false; }
 function readFormIntoSettings() {}
 var $ = function () { return { val: function () { return ''; } }; };
-function callSmallApi(k, label, sys, user) { apiCalls.push({ k: k, user: user }); return apiReply instanceof Error ? Promise.reject(apiReply) : Promise.resolve(typeof apiReply === 'function' ? apiReply() : apiReply); }
+// v3.13：God 发牌改走长回话管道（callGodApi）。以前借的小请求管道 max_tokens 只有 200，一张牌装不下。
+function callGodApi(label, sys, user, opts) { apiCalls.push({ k: 'mist_api', label: label, user: user, opts: opts || {} }); return apiReply instanceof Error ? Promise.reject(apiReply) : Promise.resolve(typeof apiReply === 'function' ? apiReply() : apiReply); }
 eval(code);
 
 var fails = 0;
@@ -98,6 +99,7 @@ function run() {
   return mistFlight.then(function () {
     eq([book.current_idx, book.scenes.length, apiCalls.length], [0, 1, 1], '入林发第一处');
     eq(apiCalls[0].k, 'mist_api', '走本页 God 连接');
+    eq([apiCalls[0].opts.max_tokens >= 1500, apiCalls[0].opts.temperature > 0.5], [true, true], '发牌走长回话管道：token 给够、温度放开');
     eq(injected.indexOf('夜班医院') > 0, true, '第一处当场挂上');
     // 例行巡视：interval 4，第 1~3 轮不问
     mistOnUserMessage(); mistOnAiMessage(); mistOnUserMessage(); mistOnAiMessage(); mistOnUserMessage(); mistOnAiMessage();
