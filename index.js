@@ -28,7 +28,7 @@
 
     /* 面板上显示的版本号。改版本时这里和 manifest.json 一起改——
      * 界面上看得见版本，才能一眼确认新文件到底装上没有。 */
-    var VERSION = '3.14.0';
+    var VERSION = '3.15.0';
 
     var EXT_NAME = 'luciole_v2';
     var INJECT_KEY = 'luciole_v2_clue';
@@ -39,6 +39,7 @@
     var INJECT_KEY_MIST = 'luciole_v2_mist';   // 第三幕 · 此刻所在（常驻）
     var INJECT_KEY_STEP = 'luciole_v2_step';   // 第二幕 · 剧情步骤（贴耳，一轮一步）
     var INJECT_KEY_RAIN = 'luciole_v2_rain';   // 第三幕 · 剧情雨（贴耳，一场占一个回复位）
+    var INJECT_KEY_BUMP = 'luciole_v2_bump';   // 第三幕 · 崎岖（贴耳，一道坎占一个回复位）
     var WISH_OVERLAP_WINDOW = 6;               // 愿望原文指纹窗口（铁律1的机器实现）
     var PANEL_ID = 'lcl2_panel';
     var LOG_LIMIT = 120;
@@ -289,6 +290,7 @@
             try { stepOnChatChanged(); } catch (e) { }
             try { mistOnChatChanged(); } catch (e) { }
             try { rainOnChatChanged(); } catch (e) { }
+            try { bumpOnChatChanged(); } catch (e) { }
             sysLog('⚡ 总闸合上。现场已按账本原样恢复。');
             toast('小萤火已启用', 'success');
         } else {
@@ -299,7 +301,8 @@
             try { stepClearInjection(); } catch (e) { }
             try { mistClearInjection(); } catch (e) { }
             try { rainClearInjection(); } catch (e) { }
-            sysLog('⚡ 总闸拉下。六条注入通道已清空，进度停在原地，随时可以合上。');
+            try { bumpClearInjection(); } catch (e) { }
+            sysLog('⚡ 总闸拉下。七条注入通道已清空，进度停在原地，随时可以合上。');
             toast('小萤火已停用', 'info');
         }
 
@@ -1238,6 +1241,30 @@
             '· 引用文字一律用中文引号「」，绝不使用英文双引号 " ——它会破坏输出格式。'
         ].join('\n'),
 
+        /* 第三幕 · 崎岖：God 看一眼，太顺了就立一道坎 */
+        bump: [
+            '你是这场戏里专门负责「崎岖」的 God。',
+            '',
+            '戏是 user 和一位主演模型两个人演的。主演有一个改不掉的脾气：它太会解决问题了，也太想让每个人都好过——矛盾一冒头就被体谅，难关一出现就被化解，代价总是恰好不用付，于是故事一路滑向祥和。平路上长不出戏。你的活儿只有一件：让这条路崎岖。你出坎，它来过——它擅长解决问题，你就给它值得解决的问题。',
+            '',
+            '每次你先读「此刻的现场」，判断一件事：戏现在够不够紧？',
+            '· 场上有没有一个还没解决的难处、一个悬着的后果、一对没谈拢的人？有，而且主演没有在绕开它——那就 PASS。坎太密和没有坎一样没意思。',
+            '· 刚才是不是有什么被化解得太顺了？难题被一句话解决；该翻脸的地方互相体谅了；该付的代价没人付；上一道坎被轻飘飘带过。是，就出手。',
+            '· 你给上一道坎定过「怎样才算真过去」。对照正文：真付了代价，就让它过去，别纠缠；只是嘴上说过去了，就让它反弹——同一件事的后果找上门，比新开一道坎更有分量。',
+            '',
+            '怎么出坎：',
+            '· 坎是事实，不是态度。写世界里一件已经成立的事：东西坏了、路断了、人不肯、时间不够、消息走漏、身体撑不住、一条规矩偏偏在此刻生效、刚才那个轻松的解决办法留下了没人注意的尾巴。',
+            '· 坎要长在这条路上。他们此刻想要什么，就在那个「想要」前面立一道；材料从角色卡、人设、世界书和已经发生的事里找。和他们此刻的目标无关的麻烦，那是剧情雨的事，不是坎。',
+            '· 坎要有代价，没有死路。过得去，但过去要付出点什么：时间、体面、一件东西、一点信任、一个不得不做的取舍。不写绝境，不写无解，不杀死、不写废两位主角。',
+            '· 坎不能被一句话化解。写之前先问自己：主演会不会用「没关系」「我来想办法」「其实早有准备」让它当场消失？会，就把那条退路先堵上——把「为什么这次不行」写进坎里。',
+            '· **只给坎，不给反应。** user 和角色怎么想、怎么说、怎么办，一个字都不写；更不替他们解决。',
+            '  反例（绝对不要）：「药不够了，他咬咬牙把自己那份让给了她」——后半句是反应，而且已经把坎过完了。',
+            '  正例：「药箱里只剩一支退烧针。镇上唯一的药铺三天前被封了，封条上盖的是他父亲商会的印。」——只有坎，加上为什么绕不过去。',
+            '· 这道坎会在玩家下一次行动之后才立起来，所以要写不需要任何一方配合也照样成立的事。',
+            '· 一道坎只装一件事，40～140 字，写实。name 是 2～8 字的名字（例：桥断了 / 药只够一人 / 他不肯签字）。',
+            '· 引用文字一律用中文引号「」，绝不使用英文双引号 " ——它会破坏输出格式。'
+        ].join('\n'),
+
         /* 帷幕沙漏 · 习性单：底牌 → 她怎么活着 */
         habits: [
             '下面是一个角色不能说破的底牌。你要写的不是底牌，是这个人平时怎么活着——让一个不知道底牌的演员，照着演也能演对。',
@@ -1307,6 +1334,12 @@
             '只输出一个 JSON 对象：{"name":"","tone":"","text":"落进故事里的那件事","seed":"只给你自己看的后手：这件事往后可以怎么发酵，一句话；没有就留空"}',
             '不要任何前言后记，不要 Markdown 代码块标记，不使用酒馆宏。'
         ].join('\n'),
+        bump: [
+            '',
+            '裁决格式：若此刻不该加坎，第一行只输出 PASS，第二行用一句话（30 字以内）说你在正文里看到了什么。',
+            '否则只输出一个 JSON 对象：{"why":"你看到什么被化解得太顺，一句话","name":"","text":"立到场上的那道坎","price":"只给你自己看：这道坎要真过去得付出什么，正文里出现什么才算过去，一句话"}',
+            '不要任何前言后记，不要 Markdown 代码块标记，不使用酒馆宏。'
+        ].join('\n'),
         habits: [
             '',
             '只输出一个 JSON 对象：{"speech":["..."],"tone":["..."],"habits":["..."]}。',
@@ -1314,7 +1347,7 @@
         ].join('\n')
     };
 
-    var PROMPT_SLOTS = ['compiler', 'compiler_case', 'scheduler', 'god', 'inject', 'splitter', 'pilot', 'steps', 'mist', 'rain', 'habits'];
+    var PROMPT_SLOTS = ['compiler', 'compiler_case', 'scheduler', 'god', 'inject', 'splitter', 'pilot', 'steps', 'mist', 'rain', 'bump', 'habits'];
 
     /* 抽屉里四格的元信息：标题、可用占位符、代码接管了什么 */
     var PROMPT_SLOT_META = [
@@ -1357,6 +1390,10 @@
         { key: 'rain',      title: '剧情雨 God 提示词（第三幕 · 往故事里投事件）',
           vars: '（无）',
           owned: '输出 {name,tone,text,seed} 的格式由代码追加；落到演员耳边的那段话（含「不要淡化、不要当场化解」「只给了事件，反应由你演」）写死在代码里。',
+          rows: 10 },
+        { key: 'bump',      title: '崎岖 God 提示词（第三幕 · 太顺了就立一道坎）',
+          vars: '（无）',
+          owned: '「PASS 或 {why,name,text,price}」的裁决格式由代码追加；崎岖度三档的说明、落到演员耳边的那段话（含「不许一句话解决、不许恰好早有准备」）写死在代码里。',
           rows: 10 },
         { key: 'habits',    title: '习性单提示词（帷幕沙漏 · 底牌→习性）',
           vars: '（无）',
@@ -3220,7 +3257,7 @@
         '  <div class="lcl2-mode-row">' +
         '    <button class="lcl2-mode lcl2-mode-on" type="button" data-page="veil" title="第一幕 · 藏信息"><span class="lcl2-mode-no">01</span><span class="lcl2-b">帷幕沙漏</span><span class="lcl2-sm">藏信息</span></button>' +
         '    <button class="lcl2-mode" type="button" data-page="act" title="第二幕 · 分镜成长"><span class="lcl2-mode-no">02</span><span class="lcl2-b">星星点灯</span><span class="lcl2-sm">分镜成长</span></button>' +
-        '    <button class="lcl2-mode" type="button" data-page="mist" title="第三幕 · 下剧情雨 / 发环境"><span class="lcl2-mode-no">03</span><span class="lcl2-b">迷雾森林</span><span class="lcl2-sm">剧情雨</span></button>' +
+        '    <button class="lcl2-mode" type="button" data-page="mist" title="第三幕 · 下剧情雨 / 加坎 / 发环境"><span class="lcl2-mode-no">03</span><span class="lcl2-b">迷雾森林</span><span class="lcl2-sm">雨 · 坎</span></button>' +
         '  </div>' +
         '  <div class="lcl2-body">' +
 
@@ -3536,7 +3573,7 @@
         '          </div>' +
         '          <div id="lcl2_rain_state" class="lcl2-dim"></div>' +
         '          <div id="lcl2_rain_drop"></div>' +
-        '          <div class="lcl2-dim lcl2-help">开雨：God 当场写第一场，贴到演员耳边，你下一条消息的回复里落下。之后到点了，God 在你读回复的空档里写下一场，<span class="lcl2-b">你下一次行动之后落下</span>。一场雨只管一个回合（重抽也带着它），你再发言它就退场记进雨迹。「现在下一场」不等到点、让 God 按此刻重写；「这一场不要」撤下不落。God 的连接在本页 ⑦，要读的料多，建议强模型、长上下文。</div>' +
+        '          <div class="lcl2-dim lcl2-help">开雨：God 当场写第一场，贴到演员耳边，你下一条消息的回复里落下。之后到点了，God 在你读回复的空档里写下一场，<span class="lcl2-b">你下一次行动之后落下</span>。一场雨只管一个回合（重抽也带着它），你再发言它就退场记进雨迹。「现在下一场」不等到点、让 God 按此刻重写；「这一场不要」撤下不落。God 的连接在本页的「连接」一格，要读的料多，建议强模型、长上下文。</div>' +
         '          <details class="lcl2-step-think"><summary class="lcl2-dim">📖 God 读什么（摘要怎么认）</summary>' +
         '            <div class="lcl2-dim">范围是固定的：角色卡全部、你的人设全部、角色世界书里全部启用的条目、聊天里<span class="lcl2-b">没被隐藏</span>的楼层。隐藏楼（/hide）演员看不到，God 也不读。没隐藏的楼里，最近几层读全文（God 得知道此刻的现场），更早的每层读摘要：楼里有下面这些标签块就只读块内的字，没有就读正文。两种写法都认：&lt;摘要&gt;…&lt;/摘要&gt;，和标题写着「摘要」的折叠块。第一幕的秘密、第二幕的幕本不给它。点下面的按钮能看到它实际会读到的全文——摘要对没对上，一眼就知道。</div>' +
         '            <div class="lcl2-grid">' +
@@ -3552,33 +3589,59 @@
         '          <div id="lcl2_rain_trail"></div>' +
         '          <div class="lcl2-row"><button id="lcl2_rain_reset" class="menu_button lcl2-danger">清空雨迹</button></div>' +
         '        </details>' +
+        '        <details class="lcl2-sec" data-sec="mist.bump"><summary><span class="lcl2-no">3</span><span class="lcl2-sum-t">崎岖<span class="lcl2-sm">戏太顺了，God 来加坎</span></span></summary>' +
+        '          <div class="lcl2-dim lcl2-help">主演模型太会解决问题，也太想让每个人都好过：矛盾一冒头就被体谅，难关一出现就被化解，故事一路滑向祥和。上了路，<span class="lcl2-b">God 每隔几轮看一眼主演刚写的回复</span>——戏够紧就放行；事情被化解得太顺，就往下一回合立一道坎，交给主演去过。上一道坎要是被轻飘飘带过，它会反弹。<span class="lcl2-b">God 出坎，主演过坎</span>，两个模型打配合。和剧情雨的分工：雨是不管戏怎么样到点就下的新事；坎是长在你们此刻想要的东西前面的阻力。两个可以一起开，同一回合不会既下雨又立坎（雨要落的那一轮，坎让路）。</div>' +
+        '          <div class="lcl2-grid">' +
+        '            <div><label class="lcl2-label">崎岖度</label><select id="lcl2_bump_level" class="text_pole">' +
+        '              <option value="gentle">缓坡</option><option value="standard" selected>山路</option><option value="steep">绝壁</option>' +
+        '            </select></div>' +
+        '            <div><label class="lcl2-label">每几轮让 God 看一眼（1 = 每轮）</label><input id="lcl2_bump_every" class="text_pole" type="number" min="1" max="99"></div>' +
+        '          </div>' +
+        '          <div id="lcl2_bump_level_hint" class="lcl2-dim"></div>' +
+        '          <label class="lcl2-label">还想说的（只给 God 看：想要哪种坎、哪些东西绝对别动）</label>' +
+        '          <textarea id="lcl2_bump_note" class="text_pole" rows="2" placeholder="例：多在两个人的关系上立坎，少在外部灾祸上立。别动我的猫，别让任何人生病。"></textarea>' +
+        '          <div class="lcl2-row">' +
+        '            <button id="lcl2_bump_start" class="menu_button lcl2-manual">⛰️ 上路</button>' +
+        '            <button id="lcl2_bump_now" class="menu_button">现在来一道</button>' +
+        '            <button id="lcl2_bump_skip" class="menu_button">这一道不要</button>' +
+        '            <button id="lcl2_bump_stop" class="menu_button lcl2-danger-soft">走平路</button>' +
+        '          </div>' +
+        '          <div id="lcl2_bump_state" class="lcl2-dim"></div>' +
+        '          <div id="lcl2_bump_look" class="lcl2-dim" style="display:none"></div>' +
+        '          <div id="lcl2_bump_card"></div>' +
+        '          <div class="lcl2-dim lcl2-help">上路：God 先看一眼现场，太顺就当场出第一道，够紧就放行。之后到点了它在你读回复的空档里看，出了坎就备着，<span class="lcl2-b">你下一次行动之后立起来</span>。一道坎只贴一个回合（重抽也带着它）：那一回合里主演不许把它一句话解决；之后怎么过是你们的事，过得太便宜 God 下一眼会让它反弹。「God 上一眼」那一行写着它看到了什么——判得不对，改崎岖度或在「还想说的」里告诉它。God 读的料和剧情雨是同一套（① 里的「God 读什么」），连接在本页的「连接」一格。<span class="lcl2-b">每看一眼就是一次模型调用</span>，料多的卡想省就把间隔调大。</div>' +
+        '          <details class="lcl2-step-think"><summary class="lcl2-dim">🪨 坎迹<span id="lcl2_bump_trail_n"></span></summary>' +
+        '            <div id="lcl2_bump_trail"></div>' +
+        '            <div class="lcl2-row"><button id="lcl2_bump_reset" class="menu_button lcl2-danger">清空坎迹</button></div>' +
+        '          </details>' +
+        '        </details>' +
         '        <div class="lcl2-sub" style="margin-top:14px"><span class="lcl2-b">迷雾森林</span><span class="lcl2-sm lcl2-dim">　可选 · 无限流 / 剧本杀 / 快穿：God 一处一处发环境</span></div>' +
-        '        <details class="lcl2-sec" data-sec="mist.premise"><summary><span class="lcl2-no">3</span><span class="lcl2-sum-t">世界底稿<span class="lcl2-sm">只给 God 看</span></span></summary>' +
+        '        <details class="lcl2-sec" data-sec="mist.premise"><summary><span class="lcl2-no">4</span><span class="lcl2-sum-t">世界底稿<span class="lcl2-sm">只给 God 看</span></span></summary>' +
         '          <div class="lcl2-dim lcl2-help">无限流、剧本杀、穿越、快穿——一处一处走，走到哪儿 God 才点亮哪儿。<span class="lcl2-b">user 和演员都是玩家</span>，谁也不知道下一处是什么。这里写这个世界的规矩：什么类型、一处长什么样、靠什么走出去、你想要的调子。God 会连角色卡一起读。</div>' +
         '          <textarea id="lcl2_mist_premise" class="text_pole" rows="6" placeholder="例：无限流。每个副本是一座规则怪谈式的场所（医院、学校、夜班列车……），进门有一张公开规则表，其中一条是假的。走出去的条件是找到出口并活着离开。副本之间在一个白色候车厅休整。调子：克制，从日常里长出来的怕，不血腥。"></textarea>' +
         '          <div class="lcl2-grid"><div><label class="lcl2-label">每几轮让 God 看一眼（判此处走完没）</label><input id="lcl2_mist_interval" class="text_pole" type="number" min="1" max="99"></div></div>' +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.run"><summary><span class="lcl2-no">4</span><span class="lcl2-sum-t">走</span></summary>' +
+        '        <details class="lcl2-sec" data-sec="mist.run"><summary><span class="lcl2-no">5</span><span class="lcl2-sum-t">走</span></summary>' +
         '          <div class="lcl2-row">' +
         '            <button id="lcl2_mist_enter" class="menu_button lcl2-manual">🌫 入林</button>' +
         '            <button id="lcl2_mist_next" class="menu_button">换一处 →</button>' +
         '            <button id="lcl2_mist_leave" class="menu_button lcl2-danger-soft">散雾</button>' +
         '          </div>' +
         '          <div id="lcl2_mist_god_state" class="lcl2-dim"></div>' +
-        '          <div class="lcl2-dim lcl2-help">入林：God 读角色卡与现场，发第一处，当场挂上。之后每隔几轮 God 看一眼「出口条件」落地没：落地了就备好下一处，你下一次行动换过去；没落地就等。「换一处」是你决定走了，God 不判断直接发。「散雾」撤下环境、停止巡视，足迹留着。God 的连接在本页 ⑦，建议强模型。入了林再下雨，雨会落在这一处里。</div>' +
+        '          <div class="lcl2-dim lcl2-help">入林：God 读角色卡与现场，发第一处，当场挂上。之后每隔几轮 God 看一眼「出口条件」落地没：落地了就备好下一处，你下一次行动换过去；没落地就等。「换一处」是你决定走了，God 不判断直接发。「散雾」撤下环境、停止巡视，足迹留着。God 的连接在本页的「连接」一格，建议强模型。入了林再下雨，雨会落在这一处里。</div>' +
         '          <div class="lcl2-row"><button id="lcl2_mist_reset" class="menu_button lcl2-danger">清空足迹</button></div>' +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.now"><summary><span class="lcl2-no">5</span><span class="lcl2-sum-t">此刻所在</span></summary>' +
+        '        <details class="lcl2-sec" data-sec="mist.now"><summary><span class="lcl2-no">6</span><span class="lcl2-sum-t">此刻所在</span></summary>' +
         '          <div id="lcl2_mist_current"></div>' +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.trail"><summary><span class="lcl2-no">6</span><span class="lcl2-sum-t">足迹</span></summary>' +
+        '        <details class="lcl2-sec" data-sec="mist.trail"><summary><span class="lcl2-no">7</span><span class="lcl2-sum-t">足迹</span></summary>' +
         '          <div id="lcl2_mist_trail"></div>' +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.conn"><summary><span class="lcl2-no">7</span><span class="lcl2-sum-t">连接<span class="lcl2-sm">本页专用：God</span></span></summary>' +
-        '          <div class="lcl2-dim lcl2-help">这一页自己的连接，与前两幕互不干涉。下雨和发环境是同一位 God、同一条连接。它要读角色卡、人设、世界书全部和一路的摘要，建议强模型、长上下文；地址要支持流式。</div>' +
-        connBlockHtml('mist_api', 'God 连接', '下剧情雨 / 发环境 / 判出口条件', { label: 'God', copy: true }) +
+        '        <details class="lcl2-sec" data-sec="mist.conn"><summary><span class="lcl2-no">8</span><span class="lcl2-sum-t">连接<span class="lcl2-sm">本页专用：God</span></span></summary>' +
+        '          <div class="lcl2-dim lcl2-help">这一页自己的连接，与前两幕互不干涉。下雨、加坎和发环境是同一位 God、同一条连接。它要读角色卡、人设、世界书全部和一路的摘要，建议强模型、长上下文；地址要支持流式。</div>' +
+        connBlockHtml('mist_api', 'God 连接', '下剧情雨 / 加坎 / 发环境', { label: 'God', copy: true }) +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.log"><summary><span class="lcl2-no">8</span><span class="lcl2-sum-t">雾林日志<span class="lcl2-sm">雨和林子都记在这里</span></span></summary>' +
+        '        <details class="lcl2-sec" data-sec="mist.log"><summary><span class="lcl2-no">9</span><span class="lcl2-sum-t">雾林日志<span class="lcl2-sm">雨、坎和林子都记在这里</span></span></summary>' +
         '          <div id="lcl2_mist_log" class="lcl2-log"></div>' +
         '        </details>' +
         '      </div>' +
@@ -4272,6 +4335,65 @@
         $root.on('blur', '.lcl2-rain-f', function () {
             setTimeout(function () {
                 if (rainDirty && !$('#lcl2_rain_drop').find('textarea:focus, input:focus').length) renderRainPanel(true);
+            }, 0);
+        });
+
+        /* ---- 第三幕 · 崎岖 ---- */
+        $root.on('change input', '#lcl2_bump_note', function () {
+            var bb = bumpBook();
+            if (bb) { bb.note = String($(this).val() || '').slice(0, 2000); saveStory(); }
+        });
+        $root.on('change input', '#lcl2_bump_every', function () {
+            var bb = bumpBook();
+            if (bb) { bb.every = clamp(parseInt($(this).val(), 10) || BUMP_DEFAULT_EVERY, 1, 99); saveStory(); renderBumpPanel(); }
+        });
+        $root.on('change', '#lcl2_bump_level', function () {
+            var bb = bumpBook(); if (!bb) return;
+            var v = String($(this).val());
+            if (!BUMP_LEVELS[v]) return;
+            bb.level = v;
+            saveStory();
+            renderBumpPanel();
+            if (bb.on) bumpLog('崎岖度改为：' + BUMP_LEVELS[v].name + '。God 下一眼按新的来。');
+        });
+        $root.on('click', '#lcl2_bump_start', bumpStart);
+        $root.on('click', '#lcl2_bump_now', bumpNow);
+        $root.on('click', '#lcl2_bump_skip', bumpSkip);
+        $root.on('click', '#lcl2_bump_stop', bumpStop);
+        $root.on('click', '#lcl2_bump_reset', function () {
+            var bb = bumpBook(); if (!bb) return;
+            if (!window.confirm('清空 ' + bb.bumps.length + ' 道坎迹' + (bb.on ? '，也会走回平路' : '') + '。崎岖度与间隔保留。确定？')) return;
+            bumpReset();
+        });
+        $root.on('change', '.lcl2-bump-f', function () {
+            var bb = bumpBook(); if (!bb) return;
+            var b = bb.active || (bb.planned && bb.planned.bump); if (!b) return;
+            var f = String($(this).data('f'));
+            var max = { name: 24, text: BUMP_TEXT_MAX, price: 300 }[f];
+            if (!max) return;
+            var val = trim(String($(this).val() || '')).slice(0, max);
+            if (f !== 'price') {   // 名字、正文原样给演员看；判据不进演员上下文，不查
+                var hit = forbidLeakCheck(val);
+                if (hit) {
+                    toast('这里有和第一幕秘密重合的字（' + hit + '），演员会原样看到。换个说法。', 'warning');
+                    $(this).val(b[f] || '');
+                    return;
+                }
+                if (hasResidualMacro(val)) {
+                    toast('这里有酒馆宏（两层花括号），注入时会被二次展开。去掉它。', 'warning');
+                    $(this).val(b[f] || '');
+                    return;
+                }
+                if (f === 'text' && !val) { toast('正文不能空着。不想要这一道就点「这一道不要」', 'warning'); $(this).val(b.text); return; }
+            }
+            b[f] = val;
+            if (b === bb.active && f !== 'price') bumpInjectActive();
+            saveStory();
+            renderBumpPanel();
+        });
+        $root.on('blur', '.lcl2-bump-f', function () {
+            setTimeout(function () {
+                if (bumpDirty && !$('#lcl2_bump_card').find('textarea:focus, input:focus').length) renderBumpPanel(true);
             }, 0);
         });
 
@@ -6198,6 +6320,7 @@
         if (!$cur.length) return;
         renderGuide(); syncFloater();
         renderRainPanel(force);
+        renderBumpPanel(force);
         var mb = mistBook();
         if (!mb) { $cur.html('<div class="lcl2-dim">（请先打开一个聊天）</div>'); $('#lcl2_mist_trail').html(''); sayStatus('mist', '请先打开一个聊天', ''); return; }
         var cur = currentScene(mb);
@@ -6952,6 +7075,513 @@
     }
 
     /* ================================================================
+     * 8b-3. 第三幕 · 崎岖（v3.15）
+     *
+     * 剧情雨是「不管戏怎么样，到点就下」。崎岖是有反应的：God 每隔几轮看一眼主演刚写的回复，
+     * 戏够紧就放行（PASS）；事情被化解得太顺，才往下一回合立一道坎。
+     * 主演模型太会解决问题、太想让每个人都好过——那就让它去解决问题：
+     * God 出坎，主演过坎。两个模型打配合。
+     *
+     * 四条规矩：
+     *   1. 坎是「反作用力」不是「新事件」：长在他们此刻想要的东西前面。与目标无关的麻烦是剧情雨的事。
+     *   2. 上一道坎留着一句「怎样才算真过去」（price，只给 God 看）。下次 God 对照正文：
+     *      真付了代价就放行，只是嘴上过去了就让它反弹。
+     *   3. 时序与剧情雨完全相同：空档里判，你下一条消息时贴上，占一个回复位，你再发言退场。
+     *      第七条注入通道（INJECT_KEY_BUMP），自己的账本（bump_book），日志记进雾林日志。
+     *   4. 同一回合不既下雨又立坎：雨要落的那一轮，坎让路。只读剧情雨的账本，不写。
+     * ================================================================ */
+
+    var BUMP_DEFAULT_EVERY = 1;
+    var BUMP_TEXT_MAX = 500;
+    var BUMP_KEEP = 80;
+    /* 崎岖度：不是「多大的灾」，是「God 多容易出手」和「过坎要付多少」 */
+    var BUMP_LEVELS = {
+        gentle: { name: '缓坡', hint: '明显太顺才出手，坎小：多费一番手脚就能过。', text: '缓坡：只有难处被明显轻松带过时才出手。坎要小——多费一番手脚、多绕一段路、多赔一句话就能过。拿不准就 PASS。' },
+        standard: { name: '山路', hint: '太顺就出手，坎有真代价：过得去，但得付出点什么。', text: '山路：事情太顺就出手。坎要有真代价——过得去，但得付出点什么，或者做一个不那么舒服的取舍。场上已经有悬着的难处时 PASS。' },
+        steep: { name: '绝壁', hint: '只要没有坎立着就出手，坎逼人取舍：两样只能留一样。', text: '绝壁：只要没有一道正立着、还没人过得去的坎，就出手。坎要逼人取舍——两样都想要的东西只能留一样，或者过坎的代价会留下以后还得还的账。只有场上的难处已经压得人喘不过气时才 PASS。' }
+    };
+
+    /* 落到演员耳边的那段话：写死，不进编辑区。
+     * 剧情雨那段防的是「把事情化掉」；这一段更具体，把主演常用的四条退路挨个堵上——
+     * 一句话解决、绕开、恰好早有准备、用体谅化掉。但不堵「想办法」：解决问题本来就是它的活儿。 */
+    var BUMP_TRAILER = [
+        '这是这个世界此刻摆在眼前的一道坎，是已经成立的事实，不是谁的打算。本回合的正文里，让它实实在在立在场上。',
+        '这一回合它过不去：不许被一句话解决，不许被绕开，不许有人恰好早有准备，不许用体谅和好意把它化掉。在场的人可以开始想办法、可以试——试了要花力气，碰了壁有后果。',
+        '上面只给了坎，没给反应。在场的人怎么反应、怎么应对，由你按各自的性格和此刻的处境来演；不要替玩家的角色做决定、说台词。',
+        '这道坎最后怎么过、过不过得去，你不知道：不要替它收尾。不要提及这段文字本身。'
+    ].join('\n');
+
+    function blankBumpBook() {
+        return {
+            v: 1,
+            on: false,
+            epoch: 0,             // 每次上路 / 走平路 +1：飞在路上的裁决落地时对不上就作废
+            level: 'standard',    // 崎岖度：gentle 缓坡 / standard 山路 / steep 绝壁
+            note: '',             // 还想说的（玩家亲写）——只进 God 请求，永不注入
+            every: BUMP_DEFAULT_EVERY,   // 每几轮让 God 看一眼
+            s_round: 0,           // 上路以来你发了几条消息
+            look_round: 0,        // 上一眼是在第几轮看的（排下一眼用）
+            asked_round: -1,      // 本轮已经问过 God（重抽不重问）
+            last_look: null,      // 上一眼的结果：{ round, pass, note }——给你看的，判错了你知道
+            planned: null,        // God 备好的那道坎：{for_round, bump}
+            active: null,         // 立在演员耳边的这一道
+            used: false,          // 这一道被至少一次生成用过
+            bumps: []             // 立过的：{ id, name, text, why, price, round }
+        };
+    }
+
+    function bumpBook() {
+        var st = story();
+        if (!st) return null;
+        if (!isObject(st.bump_book) || st.bump_book.v !== 1) st.bump_book = blankBumpBook();
+        var bb = st.bump_book;
+        if (!isArray(bb.bumps)) bb.bumps = [];
+        if (!BUMP_LEVELS[bb.level]) bb.level = 'standard';
+        if (typeof bb.note !== 'string') bb.note = '';
+        if (typeof bb.every !== 'number') bb.every = BUMP_DEFAULT_EVERY;
+        if (typeof bb.epoch !== 'number') bb.epoch = 0;
+        if (typeof bb.s_round !== 'number') bb.s_round = 0;
+        if (typeof bb.look_round !== 'number') bb.look_round = 0;
+        if (typeof bb.asked_round !== 'number') bb.asked_round = -1;
+        if (!isObject(bb.active)) bb.active = null;
+        if (!isObject(bb.planned) || !isObject(bb.planned.bump)) bb.planned = null;
+        if (!isObject(bb.last_look)) bb.last_look = null;
+        return bb;
+    }
+
+    function bumpEvery(bb) {
+        return clamp(parseInt(bb.every, 10) || BUMP_DEFAULT_EVERY, 1, 99);
+    }
+
+    // 崎岖的日志也记进雾林日志：同一页，同一本
+    function bumpLog(msg) { mistLog(msg); }
+
+    /* ---- 第七条注入通道：崎岖（depth 0，贴耳） ---- */
+
+    function bumpInject(text) {
+        var c = ctx();
+        if (!isOn()) text = '';   // 总电闸（底层）
+        try { c.setExtensionPrompt(INJECT_KEY_BUMP, text, 1, 0, false, 0); }
+        catch (e) {
+            try { c.setExtensionPrompt(INJECT_KEY_BUMP, text, 1, 0); }
+            catch (e2) { log('✗ 崎岖注入口调用失败：' + (e2 && e2.message || e2)); }
+        }
+        noteOnAir(INJECT_KEY_BUMP, text, 0);
+    }
+    function bumpClearInjection() { bumpInject(''); }
+
+    /* 只有名字和正文进演员上下文。God 看到了什么（why）、怎样才算真过去（price）不进——
+     * 给了 price 就等于告诉演员这道坎怎么过。 */
+    function bumpText(b) {
+        var parts = ['【眼前的一道坎 · 此刻立起】'];
+        if (trim(b.name)) parts.push(trim(b.name));
+        parts.push(trim(b.text));
+        parts.push('');
+        parts.push(BUMP_TRAILER);
+        return parts.join('\n');
+    }
+
+    function bumpLeak(b) {
+        if (!b) return null;
+        return forbidLeakCheck(b.text) || forbidLeakCheck(b.name);
+    }
+
+    function bumpInjectActive() {
+        var bb = bumpBook();
+        if (!bb) return;
+        var b = bb.active;
+        if (!bb.on || !b || !trim(b.text)) return bumpClearInjection();
+        var text = bumpText(b);
+        if (hasResidualMacro(text)) {
+            bumpLog('⚠ 这道坎里有残留宏，已拦下改为空注入。请检查它的文字。');
+            return bumpClearInjection();
+        }
+        var leak = bumpLeak(b);   // 秘密可以后改：写下来时干净，不等于现在还干净
+        if (leak) {
+            bumpLog('✗ 这道坎的文字和第一幕的秘密重合（' + leak + '），已拦下，没有贴给演员。改掉重合的字它会自己重新贴上。');
+            return bumpClearInjection();
+        }
+        bumpInject(text);
+    }
+
+    /* ---- God：提示词、解析 ---- */
+
+    var bumpFlight = null;
+
+    /* 雨要落的那一轮，坎让路：剧情雨正在写 / 已经备好 / 贴着还没落。只读它的账本。 */
+    function rainTakesNextRound() {
+        if (rainFlight) return true;
+        var st = story();
+        var rb = st && isObject(st.rain_book) ? st.rain_book : null;
+        if (!rb || !rb.on) return false;
+        return !!(rb.planned || (rb.active && !rb.used));
+    }
+
+    /* 读料与剧情雨同一套（rainGatherMaterials）：角色卡全部、人设全部、世界书全部、
+     * 未隐藏楼层的摘要、最近几层全文。稳定的大块放前面，方便上游做缓存——这位 God 来得勤。 */
+    function bumpUserPrompt(bb, m, mode) {
+        var parts = [], i;
+        if (m.card) parts.push('【角色卡（全部）】\n' + m.card);
+        if (m.persona) parts.push('【user 的人设（全部）】\n' + m.persona);
+        if (m.world) parts.push('【角色世界书（全部启用的条目）】\n' + m.world);
+        if (m.premise) parts.push('【世界底稿（玩家写给你的）】\n' + m.premise);
+        var lv = BUMP_LEVELS[bb.level] || BUMP_LEVELS.standard;
+        parts.push('【崎岖度】\n' + lv.text);
+        if (trim(bb.note)) parts.push('【玩家还想说的（以这里为准；写了「不要」的绝不碰）】\n' + trim(bb.note));
+        if (m.scene) {
+            parts.push('【此刻所在（迷雾森林挂着的环境卡）】\n地方：' + m.scene.name + '\n环境：' + m.scene.env + '\n在场：' + m.scene.cast + '\n规矩：' + m.scene.rules
+                + '\n出口条件（只有你看得到；坎可以立在它前面，不要替他们达成它）：' + (trim(m.scene.exit) || '（没写）'));
+        }
+        if (m.memory) parts.push('【酒馆「总结」里的摘要】\n' + m.memory);
+        if (m.digest) parts.push('【故事到现在（未隐藏楼层的摘要，从旧到新）】\n' + m.digest);
+
+        // 立过的坎：近的给全文和「怎样才算真过去」，远的只留名字
+        var past = bb.bumps.slice(0);
+        if (bb.active && bb.used) past.push(bb.active);
+        if (past.length) {
+            var lines = [], fullFrom = Math.max(0, past.length - 8);
+            for (i = 0; i < past.length; i++) {
+                var b = past[i];
+                if (i < fullFrom) lines.push((i + 1) + '. ' + b.name);
+                else lines.push((i + 1) + '. ' + (b.round != null ? ('第 ' + b.round + ' 轮 · ') : '') + b.name + '：' + b.text
+                    + (trim(b.price) ? ('\n   你当时定的「怎样才算真过去」：' + trim(b.price)) : ''));
+            }
+            parts.push('【立过的坎（从旧到新）】\n' + lines.join('\n')
+                + '\n\n对照正文看最近那一道：真付了代价就让它过去，别纠缠；只是嘴上过去了、被轻飘飘带过，就让它反弹。同一道坎不要原样再立一遍。');
+        }
+        // 剧情雨刚落下的事：坎可以立在它后面，不要和它打架
+        if (m.rain && m.rain.length) {
+            parts.push('【剧情雨最近落下的事（另一位 God 投的，已经发生）】\n' + m.rain.join('\n'));
+        }
+        parts.push('【此刻的现场（最近几层全文）】\n' + (m.recent || '（还没有正文）'));
+        if (mode === 'force') {
+            parts.push('【这一眼】\n玩家点了「现在来一道」。不做判断，直接出一道坎：它会在玩家下一次行动之后、主演的下一条回复里立起来。不可 PASS。');
+        } else {
+            parts.push('【这一眼】\n先判断：戏现在够不够紧？够，就 PASS。被化解得太顺，就出一道坎：它会在玩家下一次行动之后、主演的下一条回复里立起来。');
+        }
+        return parts.join('\n\n');
+    }
+
+    function parseBumpVerdict(raw) {
+        var t = trim(trim(raw).replace(/^```\w*\s*/, '').replace(/\s*```$/, ''));
+        var head = t.replace(/^[\s\-*#>「」"']+/, '');
+        if (/^PASS\b/i.test(head)) {
+            var rest = trim(head.replace(/^PASS\b[\s\*:：。.\-—]*/i, '').split(/\r?\n/).filter(function (l) { return trim(l); })[0] || '');
+            return { pass: true, note: rest.replace(/^[\s\-*#>「」"']+/, '').slice(0, 80) };
+        }
+        assertNotUpstreamRefusal(t);
+        var data = null;
+        var jsonText = recoverJsonObject(t);
+        if (jsonText) { try { data = JSON.parse(jsonText); } catch (e) { data = null; } }
+        if (!isObject(data)) throw new Error('God 的回话不是 PASS 也不是合法 JSON：' + peek(t));
+        var d = isObject(data.bump) ? data.bump : data;
+        function f(k, max) { return trim(String(d[k] == null ? '' : d[k])).slice(0, max); }
+        var bump = { id: uid('bump'), name: f('name', 24), text: f('text', BUMP_TEXT_MAX), why: f('why', 120), price: f('price', 300), round: null };
+        if (!bump.text) throw new Error('God 这道坎没写正文：' + peek(t));
+        if (!bump.name) bump.name = '一道坎';
+        if (hasResidualMacro(bump.name + bump.text)) throw new Error('God 这道坎里有酒馆宏，安检拦下');
+        var leak = bumpLeak(bump);
+        if (leak) throw new Error('God 这道坎里有和第一幕秘密重合的字（' + leak + '），安检拦下');
+        return { pass: false, bump: bump };
+    }
+
+    /* ---- 立 ---- */
+
+    function retireBump(bb) {
+        var b = bb.active;
+        if (!b) return;
+        bb.bumps.push(b);
+        if (bb.bumps.length > BUMP_KEEP) bb.bumps.splice(0, bb.bumps.length - BUMP_KEEP);
+        bb.active = null;
+        bb.used = false;
+        bumpClearInjection();
+    }
+
+    /* 立到场上。plays = 它会在第几轮的回复里立起来。 */
+    function stageBump(bb, bump, why, plays) {
+        var old = bb.active;
+        if (old) {
+            if (bb.used) retireBump(bb);
+            else bumpLog('「' + old.name + '」还没立起来就被换掉了，不记进坎迹。');
+        }
+        bump.round = plays;
+        bb.active = bump;
+        bb.used = false;
+        bb.planned = null;
+        bumpInjectActive();
+        bumpLog('第 ' + plays + ' 轮：⛰️「' + bump.name + '」贴上了' + (why ? ('——' + why) : '') + '。下一条回复里立起来。');
+        saveStory();
+    }
+
+    /* God 看一眼。mode:
+     *   force 你点的「现在来一道」，不许 PASS，出了当场贴上
+     *   look  刚上路的第一眼，可以 PASS，出了当场贴上
+     *   plan  例行的一眼，可以 PASS，出了备着等你下一条消息 */
+    function askBumpGod(mode) {
+        var bb = bumpBook();
+        if (!bb) return Promise.reject(new Error('请先打开一个聊天。'));
+        if (bumpFlight) return Promise.reject(new Error('God 正在看，稍等。'));
+        var homeToken = chatToken();
+        var round = bb.s_round, epoch = bb.epoch;
+        var st = story();
+        bb.asked_round = round;
+        bb.look_round = round;
+        renderBumpPanel();
+        bumpFlight = rainGatherMaterials().then(function (materials) {
+            if (chatChangedSince(homeToken)) throw new Error('切换了聊天，本次作废。');
+            // 剧情雨最近落下的三场（已经进了正文的）：让坎接得上，不打架
+            var rb = isObject(st.rain_book) ? st.rain_book : null;
+            materials.rain = [];
+            if (rb && isArray(rb.drops)) {
+                var recent = rb.drops.slice(-3);
+                if (rb.active && rb.used) recent.push(rb.active);
+                recent = recent.slice(-3);
+                for (var i = 0; i < recent.length; i++) materials.rain.push('· ' + recent[i].name + '：' + recent[i].text);
+            }
+            return callGodApi('坎', buildPrompt('bump', st), bumpUserPrompt(bb, materials, mode),
+                { max_tokens: 2000, temperature: mode === 'force' ? 0.9 : 0.7, timeout_s: 150 });
+        }).then(function (raw) {
+            if (chatChangedSince(homeToken)) return;   // 人已经走了：作废，绝不写进别的聊天
+            var fresh = bumpBook();
+            if (!fresh || !fresh.on || fresh.epoch !== epoch) return;   // 已经走平路 / 停了又开：这一眼过期
+            var verdict = parseBumpVerdict(raw);
+            if (verdict.pass) {
+                if (mode === 'force') {
+                    bumpLog('God 回了 PASS（这一步不允许放行）。它说的是：' + peek(raw));
+                    toast('God 没出坎，再点一次', 'warning');
+                } else {
+                    fresh.last_look = { round: round, pass: true, note: verdict.note };
+                    bumpLog('第 ' + round + ' 轮：God 看了一眼，戏够紧，放行' + (verdict.note ? ('——' + verdict.note) : '') + '。');
+                }
+                saveStory();
+                return;
+            }
+            var b = verdict.bump;
+            fresh.last_look = { round: round, pass: false, note: b.why };
+            if (mode === 'plan') {
+                fresh.planned = { for_round: round, bump: b };
+                bumpLog('第 ' + round + ' 轮：God 觉得太顺了' + (b.why ? ('（' + b.why + '）') : '') + '，备好了一道坎「' + b.name + '」。你的下一次行动之后立起来。');
+                toast('⛰️ God 备好了一道坎，你下一次行动之后立起来', 'info');
+            } else {
+                stageBump(fresh, b, mode === 'force' ? '你点的' : (b.why || '刚上路'), fresh.s_round + 1);
+                toast('⛰️ 「' + b.name + '」已经贴上，下一条回复里立起来', 'success');
+            }
+            saveStory();
+        }).catch(function (err) {
+            if (chatChangedSince(homeToken)) return;
+            var msg = String(err && err.message || err);
+            bumpLog('✗ God 这一眼没看成：' + msg + (mode === 'plan' ? '（下次到点再看）' : ''));
+            if (mode !== 'plan') toast('God 没看成：' + msg, 'error');
+        }).then(function () { bumpFlight = null; renderBumpPanel(true); });
+        return bumpFlight;
+    }
+
+    function bumpStart() {
+        if (powerGate()) return;
+        var bb = bumpBook();
+        if (!bb) return toast('请先打开一个聊天', 'warning');
+        if (bb.on) return toast('已经在山路上了。想立刻来一道就点「现在来一道」', 'info');
+        readFormIntoSettings();
+        bb.on = true;
+        bb.epoch += 1;
+        if (!bb.bumps.length) bb.s_round = 0;   // 有坎迹的是停了又走：轮数接着数
+        bb.look_round = bb.s_round;
+        bb.asked_round = -1;
+        bb.planned = null;
+        bb.active = null;
+        bb.used = false;
+        bb.last_look = null;
+        bumpLog('⛰️ 上路。崎岖度：' + BUMP_LEVELS[bb.level].name + '，每 ' + bumpEvery(bb) + ' 轮 God 看一眼。它正在看现场……');
+        saveStory();
+        askBumpGod('look').catch(function () { });
+    }
+
+    function bumpNow() {
+        if (powerGate()) return;
+        var bb = bumpBook();
+        if (!bb || !bb.on) return toast('先「上路」', 'warning');
+        if (bumpFlight) return toast('God 正在看，稍等', 'info');
+        readFormIntoSettings();
+        bb.planned = null;
+        askBumpGod('force').catch(function () { });
+    }
+
+    /* 这一道不要：立着的撤下、备着的作废。还在山路上，下次到点 God 再看。 */
+    function bumpSkip() {
+        var bb = bumpBook();
+        if (!bb || (!bb.active && !bb.planned)) return;
+        var names = [];
+        if (bb.active) {
+            names.push(bb.active.name);
+            if (bb.used) retireBump(bb);   // 已经立进正文的照实记账
+            else { bb.active = null; bb.used = false; bumpClearInjection(); }
+        }
+        if (bb.planned) { names.push(bb.planned.bump.name); bb.planned = null; }
+        bumpLog('第 ' + bb.s_round + ' 轮：撤下「' + names.join('」「') + '」。还在山路上，到点 God 再看。');
+        saveStory();
+        renderBumpPanel(true);
+    }
+
+    function bumpStop() {
+        var bb = bumpBook();
+        if (!bb || !bb.on) return;
+        bb.on = false;
+        bb.epoch += 1;
+        if (bb.active && bb.used) retireBump(bb);
+        bb.active = null;
+        bb.used = false;
+        bb.planned = null;
+        bumpClearInjection();
+        bumpLog('第 ' + bb.s_round + ' 轮：走平路了。耳边那段话已撤下，God 不再看，坎迹留着。');
+        toast('走平路了', 'info');
+        saveStory();
+        renderBumpPanel(true);
+    }
+
+    function bumpReset() {
+        var bb = bumpBook();
+        if (!bb) return;
+        var fresh = blankBumpBook();
+        fresh.level = bb.level; fresh.note = bb.note; fresh.every = bb.every;
+        fresh.epoch = bb.epoch + 1;
+        story().bump_book = fresh;
+        bumpClearInjection();
+        saveStory();
+        bumpLog('坎迹已清空，也走回平路了。崎岖度与间隔保留。');
+        renderBumpPanel(true);
+    }
+
+    /* ---- 事件 ---- */
+
+    /* 你发消息：立着的那道若已立过 → 退场记账；God 备好的那道此刻贴上。
+     * 这一轮剧情雨有一场要落 → 坎让路，备着的再等一轮。 */
+    function bumpOnUserMessage() {
+        var bb = bumpBook();
+        if (!bb || !bb.on) return;
+        bb.s_round += 1;
+        if (bb.active && bb.used) {
+            var gone = bb.active;
+            retireBump(bb);
+            bumpLog('第 ' + bb.s_round + ' 轮：「' + gone.name + '」立过了，记进坎迹。过没过得去，God 下一眼会看。');
+        }
+        var p = bb.planned;
+        if (!bb.active && p && p.bump && p.for_round < bb.s_round && !rainTakesNextRound()) stageBump(bb, p.bump, p.bump.why, bb.s_round);
+        saveStory();
+        renderBumpPanel();
+    }
+
+    /* 回复落地：立着的那道算立过一次；到点就让 God 在空档里看一眼。
+     * 下一轮剧情雨要落 → 这一眼不看（同一回合不既下雨又立坎）。同一轮重抽不重看。 */
+    function bumpOnAiMessage() {
+        var bb = bumpBook();
+        if (!bb || !bb.on) return;
+        if (bb.active && !bb.used) { bb.used = true; saveStory(); }
+        if (bb.planned || bumpFlight) { renderBumpPanel(); return; }
+        if (bb.asked_round === bb.s_round) { renderBumpPanel(); return; }
+        if (bb.s_round - bb.look_round < bumpEvery(bb)) { renderBumpPanel(); return; }
+        if (rainTakesNextRound()) { renderBumpPanel(); return; }
+        askBumpGod('plan').catch(function () { });
+    }
+
+    function bumpOnChatChanged() {
+        bumpClearInjection();
+        if (!isOn()) return;   // 总电闸：只清不挂
+        var bb = bumpBook();
+        if (!bb || !bb.on || !bb.active) return;
+        bumpInjectActive();
+    }
+
+    /* ---- 面板 ---- */
+
+    var bumpDirty = false;
+
+    function renderBumpPanel(force) {
+        var $card = $('#lcl2_bump_card');
+        if (!$card.length) return;
+        syncFloater();
+        var bb = bumpBook();
+        if (!bb) {
+            $card.html('<div class="lcl2-dim">（请先打开一个聊天）</div>');
+            $('#lcl2_bump_trail').html('');
+            $('#lcl2_bump_state').text('').hide();
+            $('#lcl2_bump_look').hide();
+            return;
+        }
+        var every = bumpEvery(bb);
+
+        var state = '';
+        if (bumpFlight) state = '⛰️ God 正在看现场……';
+        else if (!bb.on) state = bb.bumps.length ? ('走着平路 · 立过 ' + bb.bumps.length + ' 道坎') : '';
+        else if (bb.active && !bb.used) state = '⛰️ 「' + bb.active.name + '」贴着，下一条回复里立起来。';
+        else if (bb.planned) state = '⛰️ 下一道「' + bb.planned.bump.name + '」已备好，你下一次行动之后立起来。';
+        else {
+            var left = every - (bb.s_round - bb.look_round);
+            state = (bb.active ? '⛰️ 「' + bb.active.name + '」立起来了。' : '⛰️ 在山路上。')
+                + (left <= 0 ? '下一条回复落地后 God 看一眼。' : ('再过 ' + left + ' 轮 God 看一眼。'));
+        }
+        $('#lcl2_bump_state').text(state).toggle(!!state);
+        var lk = bb.last_look;
+        if (lk) {
+            $('#lcl2_bump_look').text('God 上一眼（第 ' + lk.round + ' 轮）：' + (lk.pass ? '放行' : '出坎') + (trim(lk.note) ? '——' + trim(lk.note) : '')).show();
+        } else $('#lcl2_bump_look').hide();
+
+        $('#lcl2_bump_start').prop('disabled', bb.on || !!bumpFlight);
+        $('#lcl2_bump_now').prop('disabled', !bb.on || !!bumpFlight);
+        $('#lcl2_bump_skip').prop('disabled', !bb.on || (!bb.active && !bb.planned));
+        $('#lcl2_bump_stop').prop('disabled', !bb.on);
+        $('#lcl2_bump_reset').prop('disabled', !bb.bumps.length || !!bumpFlight);
+        fillIfIdle('#lcl2_bump_note', bb.note);
+        fillIfIdle('#lcl2_bump_every', bb.every);
+        var $lv = $('#lcl2_bump_level');
+        if (!$lv.is(':focus')) $lv.val(bb.level);
+        $('#lcl2_bump_level_hint').text(BUMP_LEVELS[bb.level].name + '：' + BUMP_LEVELS[bb.level].hint);
+
+        renderBumpTrail(bb);
+
+        if (!force && $card.find('textarea:focus, input:focus').length) { bumpDirty = true; return; }
+        bumpDirty = false;
+        var b = bb.active || (bb.planned && bb.planned.bump) || null;
+        if (!b) {
+            $card.html('<div class="lcl2-dim">' + (bb.on ? '（这会儿没有坎立着。God 到点会看一眼：戏够紧就放行，太顺了才出手。）' : '（还在平路上。点「上路」，God 会先看一眼现场。）') + '</div>');
+            return;
+        }
+        var staged = b === bb.active;
+        var badge = staged
+            ? (bb.used ? '<span class="lcl2-badge lcl2-badge-used">立起来了</span>' : '<span class="lcl2-badge lcl2-badge-active">贴着</span>')
+            : '<span class="lcl2-badge">备着</span>';
+        $card.html('<div class="lcl2-act lcl2-act-on" data-id="' + esc(b.id) + '">'
+            + '<div class="lcl2-clue-head">这一道 ' + badge
+            + (b.round != null ? '<span class="lcl2-dim" style="margin-left:6px">第 ' + b.round + ' 轮</span>' : '') + '</div>'
+            + (trim(b.why) ? '<div class="lcl2-dim">God 看到的：' + esc(b.why) + '</div>' : '')
+            + '<label class="lcl2-label">名字</label><input type="text" class="lcl2-bump-f text_pole" data-f="name" value="' + esc(b.name) + '">'
+            + '<label class="lcl2-label">立到场上的那道坎（原样给演员；只写坎，不写谁怎么办）</label>'
+            + '<textarea class="lcl2-bump-f text_pole" data-f="text" rows="4">' + esc(b.text) + '</textarea>'
+            + '<details class="lcl2-step-think"><summary class="lcl2-dim">🤫 怎样才算真过去（God 的判据，不给演员；偷看会被剧透）</summary>'
+            + '<textarea class="lcl2-bump-f text_pole" data-f="price" rows="2">' + esc(b.price) + '</textarea></details>'
+            + '<div class="lcl2-dim">' + (staged ? '改了立刻重新贴上。' : '改了就按改过的立。') + '不想要这一道：点「这一道不要」，或「现在来一道」让 God 重出。</div>'
+            + '</div>');
+    }
+
+    function renderBumpTrail(bb) {
+        var $t = $('#lcl2_bump_trail');
+        if (!$t.length) return;
+        $('#lcl2_bump_trail_n').text(bb.bumps.length ? ('（' + bb.bumps.length + ' 道）') : '');
+        if (!bb.bumps.length) { $t.html('<div class="lcl2-dim">（还没立过坎）</div>'); return; }
+        var html = '';
+        for (var i = bb.bumps.length - 1; i >= 0; i--) {
+            var b = bb.bumps[i];
+            html += '<div class="lcl2-recap-item">'
+                + '<span class="lcl2-recap-n">' + (i + 1) + '</span>'
+                + '<span class="lcl2-recap-r">' + (b.round != null ? ('第 ' + b.round + ' 轮') : '—') + '</span>'
+                + '<span class="lcl2-recap-t"><span class="lcl2-b">' + esc(b.name) + '</span><br>' + esc(b.text)
+                + (trim(b.why) ? '<br><span class="lcl2-dim">God 看到的：' + esc(b.why) + '</span>' : '')
+                + (trim(b.price) ? '<br><span class="lcl2-dim">怎样才算真过去：' + esc(b.price) + '</span>' : '')
+                + '</span></div>';
+        }
+        $t.html(html);
+    }
+
+    /* ================================================================
      * 8c. 使用感（v3.11）
      *
      * 这一节全是「面板怎么待人」的事：删了能撤、报错上墙、浮标带状态、
@@ -7071,16 +7701,17 @@
         if (!isOn()) return 'off';
         if (liveAlert('veil') || liveAlert('act') || liveAlert('mist')) return 'alert';
         if (compileState.running || habitsState.running || splitState.running || stepSplitState.running
-            || planFlight || pilotFlight || mistFlight || rainFlight) return 'busy';
+            || planFlight || pilotFlight || mistFlight || rainFlight || bumpFlight) return 'busy';
         var st = story();
         if (!st) return 'idle';
         if (st.status === 'lit') return 'lit';
         // 只读账本，不经过 actBook() 这些会顺手建账本的入口
-        var ab = st.act_book, sb = st.step_book, mb = st.mist_book, rb = st.rain_book;
+        var ab = st.act_book, sb = st.step_book, mb = st.mist_book, rb = st.rain_book, bb = st.bump_book;
         if (isObject(ab) && ab.locked && !ab.finished) return 'lit';
         if (isObject(sb) && sb.on) return 'lit';
         if (isObject(mb) && mb.on) return 'lit';
         if (isObject(rb) && rb.on) return 'lit';
+        if (isObject(bb) && bb.on) return 'lit';
         return 'idle';
     }
 
@@ -7117,9 +7748,9 @@
             steps.push({ label: '备幕本', sec: 'act.board', done: acts > 0 });
             steps.push({ label: '开演', sec: 'act.run', done: false });
         } else if (page === 'mist') {
-            // 这一页的主路是剧情雨；迷雾森林是可选的，不催。雨或林子任一样跑起来，引路条退场
-            var mb = st.mist_book, rb = st.rain_book;
-            if ((isObject(mb) && mb.on) || (isObject(rb) && rb.on)) return null;
+            // 这一页的主路是剧情雨；崎岖和迷雾森林是可选的，不催。三样里任一样跑起来，引路条退场
+            var mb = st.mist_book, rb = st.rain_book, bb = st.bump_book;
+            if ((isObject(mb) && mb.on) || (isObject(rb) && rb.on) || (isObject(bb) && bb.on)) return null;
             steps.push({ label: '接连接', sec: 'mist.conn', done: !!trim(s.mist_api.url) });
             steps.push({ label: '挑口味', sec: 'mist.rain', done: !!(isObject(rb) && (rainPicks(rb).length || trim(rb.taste))) });
             steps.push({ label: '开雨', sec: 'mist.rain', done: false });
@@ -7522,8 +8153,8 @@
      * 仍然不新增注入通道：这里对注入口只读不写。
      * ================================================================ */
 
-    /* ---- 改了秘密：正挂着的四样重新过一遍闸 ----
-     * 四个注入函数自己带闸（撞了秘密就空着不挂），这里只是让它们重走一遍。 */
+    /* ---- 改了秘密：正挂着的五样重新过一遍闸 ----
+     * 五个注入函数自己带闸（撞了秘密就空着不挂），这里只是让它们重走一遍。 */
     function regateOnAir() {
         var st = story();
         if (!st || !isOn()) return;
@@ -7537,6 +8168,7 @@
             if (isObject(mb) && mb.on && currentScene(mb)) mistInjectScene(currentScene(mb));
         } catch (e) { }
         try { if (isObject(st.rain_book) && st.rain_book.on && st.rain_book.active) rainInjectActive(); } catch (e) { }
+        try { if (isObject(st.bump_book) && st.bump_book.on && st.bump_book.active) bumpInjectActive(); } catch (e) { }
         renderPanel();
     }
 
@@ -7546,6 +8178,7 @@
      * 读不到（老酒馆没暴露）才退回我们自己每次写入时记的那份。
      * 顺序按离演员下一句回复的远近排：越靠上越近。 */
     var ONAIR_CHANNELS = [
+        [INJECT_KEY_BUMP, '崎岖', '第三幕 · 贴耳'],
         [INJECT_KEY_RAIN, '剧情雨', '第三幕 · 贴耳'],
         [INJECT_KEY_STEP, '剧情步骤', '第二幕 · 贴耳'],
         [INJECT_KEY, '线索', '第一幕'],
@@ -7642,14 +8275,14 @@
         });
     }
 
-    var USAGE_ORDER = ['编译 / 习性单', '调度员', 'God（帷幕）', '切星 / 想步骤', '领航员', 'God（雾林）', 'God（剧情雨）'];
+    var USAGE_ORDER = ['编译 / 习性单', '调度员', 'God（帷幕）', '切星 / 想步骤', '领航员', 'God（雾林）', 'God（剧情雨）', 'God（崎岖）'];
 
     /* 账上的角色名按「走的是哪条连接」定，不按调用处随手传的标签——
      * 同一条连接上的活（比如切星和它的连通性测试）记在同一行。 */
     function usageRole(profileKey, label) {
         if (profileKey === 'act_api') return '切星 / 想步骤';
         if (profileKey === 'api3') return '领航员';
-        if (profileKey === 'mist_api') return label === '雨' ? 'God（剧情雨）' : 'God（雾林）';
+        if (profileKey === 'mist_api') return label === '雨' ? 'God（剧情雨）' : (label === '坎' ? 'God（崎岖）' : 'God（雾林）');
         if (profileKey === 'api2') return label === 'God' ? 'God（帷幕）' : '调度员';
         return '编译 / 习性单';
     }
@@ -7986,6 +8619,7 @@
             try { stepOnUserMessage(); } catch (e) { log('✗ 步骤异常：' + (e && e.message)); }
             try { mistOnUserMessage(); } catch (e) { log('✗ 雾林异常：' + (e && e.message)); }
             try { rainOnUserMessage(); } catch (e) { log('✗ 剧情雨异常：' + (e && e.message)); }
+            try { bumpOnUserMessage(); } catch (e) { log('✗ 崎岖异常：' + (e && e.message)); }   // 排在雨后面：雨这一轮要落，坎让路
         });
         ev.on(t.MESSAGE_RECEIVED, function () {
             if (!isOn()) return;
@@ -7994,6 +8628,7 @@
             try { stepOnAiMessage(); } catch (e) { log('✗ 步骤异常：' + (e && e.message)); }
             try { mistOnAiMessage(); } catch (e) { log('✗ 雾林异常：' + (e && e.message)); }
             try { rainOnAiMessage(); } catch (e) { log('✗ 剧情雨异常：' + (e && e.message)); }
+            try { bumpOnAiMessage(); } catch (e) { log('✗ 崎岖异常：' + (e && e.message)); }   // 排在雨后面：雨已经起飞，坎这一眼就不看
             try { rememberChatLen(); } catch (e) { }
         });
         /* 删楼。小萤火的轮数只会往前走——删掉一轮重发，会被当成新的一轮。
@@ -8018,6 +8653,7 @@
             try { stepOnChatChanged(); } catch (e) { }
             try { mistOnChatChanged(); } catch (e) { }
             try { rainOnChatChanged(); } catch (e) { }
+            try { bumpOnChatChanged(); } catch (e) { }
         });
         return true;
     }
