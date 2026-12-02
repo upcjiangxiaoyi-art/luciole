@@ -58,6 +58,8 @@ function callCompilerApi(sys, user, onProgress, key) {
   });
 }
 var Date_now = Date.now; var fakeNow = 0; Date.now = function () { fakeNow += 200; return fakeNow; };   // 每次画都过了节流阈值
+// v3.16：读料保险丝是全局常量，从真文件里取，不在测试里另写一份
+eval(src.match(/^    var READ_FUSE = .*$/m)[0]);
 eval(code);
 
 var fails = 0;
@@ -231,7 +233,7 @@ function run() {
     eq(apiCalls[0].sys, 'sys:steps', '用 steps 提示词槽');
     var u = apiCalls[0].user;
     eq([/【总脉络/.test(u) && /先相爱，再误会/.test(u), /【user 的人设】\n姓名：林知夏/.test(u), /【世界书/.test(u) && /秋天有一场晚宴/.test(u), /阶段：相爱/.test(u), /画板/.test(u)], [true, true, true, true, true], '料齐：总脉络、user 人设、世界书、当前幕、正文');
-    eq(storyCalls[storyCalls.length - 1], [24, 5000], '接着现场：正文取 24 层');
+    eq([storyCalls[storyCalls.length - 1][0], storyCalls[storyCalls.length - 1][1] === READ_FUSE.story, READ_FUSE.story >= 40000], [24, true, true], '接着现场：正文取 24 层，字数只挂保险丝（v3.16：以前 5000 字先到顶，长回复装不满 24 层）');
     eq(book.steps.length, 6, '6 步落账');
     eq(book.steps.map(function (s) { return s.name; }).join('→'), '上山→采摘→写生→突降大雨→护林站→雨声里', '顺序对');
     eq(book.analysis, LONG, '分析留档');

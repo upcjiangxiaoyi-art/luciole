@@ -59,6 +59,8 @@ function callGodApi(label, sys, user, opts) {
   apiCalls.push({ label: label, user: user, opts: opts || {} });
   return apiReply instanceof Error ? Promise.reject(apiReply) : Promise.resolve(typeof apiReply === 'function' ? apiReply() : apiReply);
 }
+// v3.16：读料保险丝是全局常量，从真文件里取，不在测试里另写一份
+eval(src.match(/^    var READ_FUSE = .*$/m)[0]);
 eval(code);
 
 var fails = 0;
@@ -123,6 +125,18 @@ var cardFull = characterCardFullText(24000);
 eq(['当铺少东家', '性格：冷', '场景：民国', '开场白：雨夜开场白', '对话示例：<START>示例', '角色备注：他欠着一笔旧账', '卡内系统提示：卡内提示'].map(function (x) { return cardFull.indexOf(x) >= 0; }).indexOf(false), -1, '角色卡全部：描述、性格、场景、开场白、示例、角色备注、卡内提示都读');
 eq(cardFull.indexOf('作者说明') < 0, true, 'creator_notes 是写给人看的，不读');
 eq(userPersonaText(8000), '姓名：阿江\n一个嘴硬的画师', 'user 人设全部');
+// v3.16：上限放开成保险丝——以前 24000 / 48000 / 30000 字就截，现在正常大小的料一个字不裁
+var bigCard = tavern.characters[0].description;
+tavern.characters[0].description = new Array(60001).join('设');
+eq([characterCardFullText(RAIN_LIMITS.card).indexOf('超长截断') < 0, characterCardFullText(RAIN_LIMITS.card).length > 60000], [true, true], '六万字的角色卡：一个字不裁（以前 24000 字就截）');
+tavern.characters[0].description = bigCard;
+eq([RAIN_LIMITS.card >= 100000, RAIN_LIMITS.world >= 200000, RAIN_LIMITS.digest >= 100000, RAIN_LIMITS.recent >= 40000, RAIN_LIMITS.card + RAIN_LIMITS.persona + RAIN_LIMITS.world + RAIN_LIMITS.digest + RAIN_LIMITS.recent <= 700000],
+  [true, true, true, true, true], 'God 的读料跟全局保险丝走：单样都在十万字以上，五样顶满不超过七十万字');
+var saveChat = tavern.chat;
+tavern.chat = []; for (var fz = 0; fz < 120; fz++) tavern.chat.push(floor(false, new Array(801).join('字')));
+var dgBig = storyDigest(4, RAIN_LIMITS.digest, RAIN_LIMITS.recent);
+eq([dgBig.stats.cap, dgBig.stats.dropped, dgBig.stats.recent, dgBig.digest.length > 90000], [0, 0, 4, true], '一百多层、每层八百字、都没有摘要块：九万多字照单全收，不裁不丢（以前三万字就开始裁）');
+tavern.chat = saveChat;
 
 // ---------- 3. 解析 ----------
 var v = parseRainDrop(drop('未婚妻上门'));

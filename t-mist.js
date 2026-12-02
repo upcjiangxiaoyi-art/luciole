@@ -42,6 +42,8 @@ function readFormIntoSettings() {}
 var $ = function () { return { val: function () { return ''; } }; };
 // v3.13：God 发牌改走长回话管道（callGodApi）。以前借的小请求管道 max_tokens 只有 200，一张牌装不下。
 function callGodApi(label, sys, user, opts) { apiCalls.push({ k: 'mist_api', label: label, user: user, opts: opts || {} }); return apiReply instanceof Error ? Promise.reject(apiReply) : Promise.resolve(typeof apiReply === 'function' ? apiReply() : apiReply); }
+// v3.16：读料保险丝是全局常量，从真文件里取，不在测试里另写一份
+eval(src.match(/^    var READ_FUSE = .*$/m)[0]);
 eval(code);
 
 var fails = 0;

@@ -33,6 +33,8 @@ function story() { return {}; }
 function buildPrompt() { return 'sys'; }
 function callSmallApi(k, label, sys, user) { apiCalls.push({ k: k, user: user }); return apiReply instanceof Error ? Promise.reject(apiReply) : Promise.resolve(apiReply); }
 var pilotFlight = null;
+// v3.16：读料保险丝是全局常量，从真文件里取，不在测试里另写一份
+eval(src.match(/^    var READ_FUSE = .*$/m)[0]);
 eval(code);
 
 var fails = 0;

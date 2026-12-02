@@ -28,7 +28,7 @@
 
     /* 面板上显示的版本号。改版本时这里和 manifest.json 一起改——
      * 界面上看得见版本，才能一眼确认新文件到底装上没有。 */
-    var VERSION = '3.15.0';
+    var VERSION = '3.16.0';
 
     var EXT_NAME = 'luciole_v2';
     var INJECT_KEY = 'luciole_v2_clue';
@@ -437,6 +437,18 @@
      *    角色卡适用字段 + 角色主世界书 + 角色卡内嵌世界书）
      * ================================================================ */
 
+    /* 读料保险丝（v3.16）。
+     *
+     * 这些数以前是「上限」：角色卡 3000 字、世界书 4000～6000 字、正文 3500～8000 字——
+     * 是按几年前模型的上下文定的，稍大一点的卡和世界书在编译、切星、发牌时都被截过。
+     * 现在的模型十万 token 起步，所以这里不再是上限，只是保险丝：正常的卡、书、聊天一个字不裁，
+     * 只有单样东西大到不像话时才拦一下，免得一次请求冲过百万 token。
+     * 五样全顶满约六十万字。真裁了会留痕（截断处有标记；剧情雨和崎岖还会在日志里说）。
+     *
+     * story 是「最近 N 层正文」的字数保险丝：层数才是设计（领航员看 8 层、发牌看 12 层……），
+     * 以前字数先到顶，长回复两层就装满了，所谓「看 8 层」实际只看到一两层。 */
+    var READ_FUSE = { card: 120000, persona: 30000, world: 250000, story: 40000, digest: 160000, memory: 30000 };
+
     function boundedText(text, limit) {
         var t = trim(text);
         if (t.length <= limit) return t;
@@ -721,7 +733,7 @@
             // 酒馆自带「总结」扩展的成果挂在楼层的 extra.memory 上：取最新的一份
             for (i = vis.length - 1; i >= 0; i--) {
                 var mem = vis[i].extra && trim(vis[i].extra.memory);
-                if (mem) { out.memory = boundedText(mem, 6000); break; }
+                if (mem) { out.memory = boundedText(mem, READ_FUSE.memory); break; }
             }
         } catch (e) { }
         return out;
@@ -1640,11 +1652,11 @@
 
         return Promise.resolve().then(function () {
             assertHome();
-            materials.card = characterCardText(4000);
-            var recent = recentStoryText(40, 8000);
+            materials.card = characterCardText(READ_FUSE.card);
+            var recent = recentStoryText(40, READ_FUSE.story);
             materials.story = recent.text;
             materials.story_count = recent.count;
-            return readCharacterWorldBooks(6000);
+            return readCharacterWorldBooks(READ_FUSE.world);
         }).then(function (wb) {
             assertHome();
             materials.world = wb.text;
@@ -1865,7 +1877,7 @@
         var draft = null;
         return Promise.resolve().then(function () {
             assertHome();
-            var card = characterCardText(2500);
+            var card = characterCardText(READ_FUSE.card);
             var user = ['【底牌（绝密，仅你可见）】\n' + st.hidden_secret];
             if (card) user.push('【角色与开场设定】\n' + card);
             user.push('输出 {"speech":[...],"tone":[...],"habits":[...]}。');
@@ -2298,7 +2310,7 @@
         }
 
         // supervise：God 现场裁决
-        var recent2 = recentStoryText(12, 3500);
+        var recent2 = recentStoryText(12, READ_FUSE.story);
         var given = [];
         for (var g = Math.max(0, st.clues.length - 5); g < st.clues.length; g++) given.push(st.clues[g].text);
         planFlight = callSmallApi('api2', 'God', godSystemPrompt(st), godUserPrompt(st, recent2.text, given))
@@ -2481,7 +2493,7 @@
             url: prof.url, key: prof.key, model: prof.model,
             max_tokens: opts.max_tokens || 2000,
             temperature: opts.temperature == null ? 0.8 : opts.temperature,
-            timeout_s: opts.timeout_s || 120
+            timeout_s: opts.timeout_s || 300
         };
         return tally(usageRole('mist_api', label), systemPrompt, userPrompt, callStandaloneApi(systemPrompt, userPrompt, null, api));
     }
@@ -5012,7 +5024,7 @@
 
         var homeToken = chatToken();
         var round = ab.s_round, idx = ab.current_idx, actName = cur.name;
-        var recent = recentStoryText(8, 2500);
+        var recent = recentStoryText(8, READ_FUSE.story);
         var st = story();
         if (manual) toast('🔭 领航员在看……', 'info');
         pilotFlight = callSmallApi('api3', '领航员', buildPrompt('pilot', st), pilotUserPrompt(cur, recent.text))
@@ -5257,8 +5269,8 @@
         var materials = { card: '', story: '' };
         return Promise.resolve().then(function () {
             assertHome();
-            materials.card = characterCardText(3000);
-            materials.story = recentStoryText(40, 8000).text;
+            materials.card = characterCardText(READ_FUSE.card);
+            materials.story = recentStoryText(40, READ_FUSE.story).text;
             return callCompilerApi(
                 buildPrompt('splitter', st),
                 splitterUserPrompt(ab, materials, wantCount, reconnect),
@@ -5794,15 +5806,16 @@
     function stepGatherMaterials(sb) {
         var fresh = sb.link === 'fresh';
         var m = { card: '', persona: '', world: '', story: '', outline: '', act: null };
-        m.card = characterCardText(3000);
-        m.persona = userPersonaText(1200);
-        m.story = fresh ? recentStoryText(8, 1500).text : recentStoryText(24, 5000).text;
+        m.card = characterCardText(READ_FUSE.card);
+        m.persona = userPersonaText(READ_FUSE.persona);
+        // 「另起一段」的 1500 字不是省 token，是设计：多给就是把上一段戏塞回来。这一处不放开。
+        m.story = fresh ? recentStoryText(8, 1500).text : recentStoryText(24, READ_FUSE.story).text;
         var ab = actBook();
         if (ab) {
             m.outline = trim(ab.outline);
             m.act = ab.locked ? currentAct(ab) : null;
         }
-        return readCharacterWorldBooks(4000).then(function (wb) {
+        return readCharacterWorldBooks(READ_FUSE.world).then(function (wb) {
             m.world = (wb && wb.text) || '';
             return m;
         }, function () { return m; });
@@ -6142,9 +6155,9 @@
 
     function mistGatherMaterials() {
         var m = { card: '', world: '', story: '' };
-        m.card = characterCardText(3000);
-        m.story = recentStoryText(12, 3500).text;
-        return readCharacterWorldBooks(4000).then(function (wb) {
+        m.card = characterCardText(READ_FUSE.card);
+        m.story = recentStoryText(12, READ_FUSE.story).text;
+        return readCharacterWorldBooks(READ_FUSE.world).then(function (wb) {
             m.world = (wb && wb.text) || '';
             return m;
         }, function () { return m; });
@@ -6414,9 +6427,9 @@
     var RAIN_TEXT_MAX = 600;
     var RAIN_KEEP = 80;            // 雨迹最多留多少场
     var RAIN_TONES = ['狗血', '天马行空', '搞笑', '修罗场', '虐心', '发糖', '惊悚', '奇遇'];
-    /* God 读料的上限（字）。「全部」是字面意思：正常的卡和世界书在这些数以内一个字不裁；
-     * 封顶只是为了不让一本几十万字的书把请求撑爆——真裁了会在日志里说。 */
-    var RAIN_LIMITS = { card: 24000, persona: 8000, world: 48000, digest: 30000, recent: 8000 };
+    /* God 读料：跟全局的读料保险丝走（v3.16 起；之前这里自己另定了一套小得多的数）。
+     * 「全部」是字面意思——真裁了会在日志里说。 */
+    var RAIN_LIMITS = { card: READ_FUSE.card, persona: READ_FUSE.persona, world: READ_FUSE.world, digest: READ_FUSE.digest, recent: READ_FUSE.story };
 
     /* 落到演员耳边的那段话：写死，不进编辑区。
      * 步骤的贴耳语防的是「一口气演完」；这里防的是「护着角色把事情化掉」——
@@ -6790,7 +6803,7 @@
         rainFlight = rainGatherMaterials().then(function (materials) {
             if (chatChangedSince(homeToken)) throw new Error('切换了聊天，本次作废。');
             rainLastRead = rainReadLine(materials);
-            return callGodApi('雨', buildPrompt('rain', st), rainUserPrompt(rb, materials, mode), { max_tokens: 2500, temperature: 1, timeout_s: 150 });
+            return callGodApi('雨', buildPrompt('rain', st), rainUserPrompt(rb, materials, mode), { max_tokens: 2500, temperature: 1, timeout_s: 300 });
         }).then(function (raw) {
             if (chatChangedSince(homeToken)) return;   // 人已经走了：作废，绝不写进别的聊天
             var fresh = rainBook();
@@ -7339,7 +7352,7 @@
                 for (var i = 0; i < recent.length; i++) materials.rain.push('· ' + recent[i].name + '：' + recent[i].text);
             }
             return callGodApi('坎', buildPrompt('bump', st), bumpUserPrompt(bb, materials, mode),
-                { max_tokens: 2000, temperature: mode === 'force' ? 0.9 : 0.7, timeout_s: 150 });
+                { max_tokens: 2000, temperature: mode === 'force' ? 0.9 : 0.7, timeout_s: 300 });
         }).then(function (raw) {
             if (chatChangedSince(homeToken)) return;   // 人已经走了：作废，绝不写进别的聊天
             var fresh = bumpBook();
@@ -8052,7 +8065,7 @@
             actLog('导入分镜：' + (board.acts.length ? ab.acts.length + ' 幕' : '') + (board.acts.length && board.steps.length ? '、' : '') + (board.steps.length ? sb.steps.length + ' 步' : '') + '。过一眼再开演。');
         }
         if (board.mist && mb) {
-            mb.premise = board.mist.premise.slice(0, 6000);
+            mb.premise = board.mist.premise.slice(0, 60000);
             mb.interval = board.mist.interval;
             mistLog('导入世界底稿。足迹不动；点「入林」God 按新底稿发第一处。');
             what.push('世界底稿');
