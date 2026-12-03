@@ -28,7 +28,7 @@
 
     /* 面板上显示的版本号。改版本时这里和 manifest.json 一起改——
      * 界面上看得见版本，才能一眼确认新文件到底装上没有。 */
-    var VERSION = '3.16.0';
+    var VERSION = '3.17.0';
 
     var EXT_NAME = 'luciole_v2';
     var INJECT_KEY = 'luciole_v2_clue';
@@ -36,7 +36,8 @@
      * 合并的话：正挂着幕本时按一下须知，就会把幕本冲掉。 */
     var INJECT_KEY_ACT = 'luciole_v2_act';     // 第二幕 · 幕本（常驻）
     var INJECT_KEY_BRIEF = 'luciole_v2_brief'; // 随身须知（一次性，手动）
-    var INJECT_KEY_MIST = 'luciole_v2_mist';   // 第三幕 · 此刻所在（常驻）
+    var INJECT_KEY_MIST = 'luciole_v2_mist';   // 萤火之罩 · 此刻所在（环境卡，常驻）。键名是迷雾森林时代的，不改
+    var INJECT_KEY_DOME = 'luciole_v2_dome';   // 萤火之罩 · 这一手（线索 / 变故 / 灾难，贴耳，占一个回复位）
     var INJECT_KEY_STEP = 'luciole_v2_step';   // 第二幕 · 剧情步骤（贴耳，一轮一步）
     var INJECT_KEY_RAIN = 'luciole_v2_rain';   // 第三幕 · 剧情雨（贴耳，一场占一个回复位）
     var INJECT_KEY_BUMP = 'luciole_v2_bump';   // 第三幕 · 崎岖（贴耳，一道坎占一个回复位）
@@ -176,13 +177,14 @@
             batch_size: DEFAULT_BATCH,
             show_floater: true,    // 萤火虫浮标（可停进避风塘）
             theme: 'night',        // night = 夜·墨夜 / day = 昼·原稿纸
-            page: 'veil',          // 当前停在哪一幕的页：veil | act | mist
+            page: 'veil',          // 当前停在哪一页：veil 帷幕沙漏 | act 星星点灯 | mist 山雨（雨与坎）| dome 萤火之罩
             api2: { url: '', key: '', model: '' },   // 帷幕沙漏 · 调度员 / God（留空复用本页编译连接）
             /* 三幕各自的连接，互不干涉：一页配好一页就能独立走。
              * 页内允许「留空复用本页主连接」，跨页不复用。 */
             act_api: { url: '', key: '', model: '', timeout_s: 240, max_tokens: 4000, temperature: 0.8, use_tavern: false },   // 星星点灯 · 切星
             api3: { url: '', key: '', model: '' },   // 星星点灯 · 领航员（留空复用本页切星连接）
-            mist_api: { url: '', key: '', model: '' },   // 迷雾森林 · God
+            mist_api: { url: '', key: '', model: '' },   // 山雨 · God（剧情雨 / 崎岖）。键名是迷雾森林时代的，不改
+            dome_api: { url: '', key: '', model: '' },   // 萤火之罩 · God（v3.17 分页时从 mist_api 抄一份过来，之后各改各的）
             /* 剧情雨 · God 怎么读「故事到现在」（v3.13）：
              * 未隐藏的楼层里若有这些标签块，就只读块内的摘要；没有的楼读正文。 */
             rain_sum_tags: '摘要, summary, 小结, 总结',
@@ -231,6 +233,13 @@
             s.mist_api.model = trim(s.api2.model) || s.api.model;
         }
         for (k in d.mist_api) if (s.mist_api[k] === undefined) s.mist_api[k] = d.mist_api[k];
+        /* 一次性搬家（v3.17）：萤火之罩从迷雾森林页分出来，有了自己的连接。
+         * 以前发环境用的就是 mist_api，把它此刻的样子抄过来——装完新版，罩照旧能开。 */
+        if (!isObject(s.dome_api)) {
+            s.dome_api = d.dome_api;
+            s.dome_api.url = s.mist_api.url; s.dome_api.key = s.mist_api.key; s.dome_api.model = s.mist_api.model;
+        }
+        for (k in d.dome_api) if (s.dome_api[k] === undefined) s.dome_api[k] = d.dome_api[k];
         for (k in d) if (s[k] === undefined) s[k] = d[k];
         if (!isObject(s.prompt_presets)) s.prompt_presets = d.prompt_presets;
         if (!isArray(s.prompt_presets.list)) s.prompt_presets.list = [];
@@ -302,7 +311,8 @@
             try { mistClearInjection(); } catch (e) { }
             try { rainClearInjection(); } catch (e) { }
             try { bumpClearInjection(); } catch (e) { }
-            sysLog('⚡ 总闸拉下。七条注入通道已清空，进度停在原地，随时可以合上。');
+            try { domeClearInjection(); } catch (e) { }
+            sysLog('⚡ 总闸拉下。八条注入通道已清空，进度停在原地，随时可以合上。');
             toast('小萤火已停用', 'info');
         }
 
@@ -407,8 +417,22 @@
             if (!isArray(st.mist_book.ledger)) st.mist_book.ledger = [];
             pushLog(st.mist_book.ledger, msg);
         }
+        if (!isArray(st.sky_ledger)) st.sky_ledger = [];
+        pushLog(st.sky_ledger, msg);
         saveStory();
         renderLogSoon();
+    }
+
+    /* 山雨页（剧情雨 + 崎岖）的日志。v3.17 之前它们记在迷雾森林的账本里；
+     * 萤火之罩分页之后各记各的，罩内日志里不再混着雨和坎。 */
+    function skyLog(msg) {
+        var st = story();
+        if (!st) return;
+        if (!isArray(st.sky_ledger)) st.sky_ledger = [];
+        pushLog(st.sky_ledger, msg);
+        saveStory();
+        renderLogSoon();
+        noteAlert('mist', msg);
     }
 
     /* ================================================================
@@ -1208,20 +1232,59 @@
             '第一步怎么起，按用户说的接法：接着现场，就从正文停下的地方开始；另起一段，第一步就是转场本身——换了地方、过了几天、一封请柬到了——把人放进新的一段戏里。'
         ].join('\n'),
 
-        /* 第三幕 · 迷雾森林：God 发环境 */
+        /* 萤火之罩：God 是这一局的主持人 */
         mist: [
-            '你是迷雾森林的 God。两位玩家——user 和演员各演一个角色——走在一座只被照亮一处的森林里：他们走到哪儿，你才把哪儿点亮。你不演戏、不推剧情、不替他们做选择，你只发环境。',
+            '你是萤火之罩的 God——这片领域的主人，这一局的主持人。两枚棋子走进了你的领域：user 和演员各演一个角色。本子在你手里，他们谁也不知道全貌。你不演戏，不替棋子落子，不替他们做选择；你布置环境、放线索、降变故，然后看着他们走。',
             '',
-            '每次发一处，五栏：',
+            '你手里有三样东西：',
+            '',
+            '一、环境。一次点亮一处，五栏：',
             '· 地方：这是哪儿。名字要具体，像一张能贴在门上的牌。',
             '· 环境：进来第一眼看见、听见、闻到的。写实物，不写感受。',
             '· 在场：这一处有什么人、什么东西、什么正在发生。人要有名字有目的，东西要能被拿起来。',
-            '· 规矩：这一处公开的规则、危险、任务、时限——玩家一进来就该知道的那部分。',
-            '· 出口条件：玩家做到什么，这一处就算走完。只给我看，不给玩家。写成正文里能看见的结果（找到了钥匙、活着出了门、投了票），不写趋势。',
+            '· 规矩：这一处公开的规则、危险、任务、时限——棋子一进来就该知道的那部分。规矩是硬的，写了就算数。',
+            '· 出口条件：棋子做到什么，这一处就算走完。只给我看，不给棋子。写成正文里能看见的结果（找到了钥匙、活着出了门、投了票、指认了一个人），不写趋势。',
+            '读了角色卡与世界底稿，就按这个世界的类型布局：无限流布副本，剧本杀布场次，穿越布落点，快穿布一个世界，探案布现场。每一处都要接得上他们刚走出来的那一处——同一局棋，不是随机抽签。走过的地方不重复。',
             '',
-            '真正的谜底——真出路、隐藏规则、谁是鬼——放在出口条件里或者干脆不写，绝不放进前四栏。前四栏会原样给玩家看。',
-            '读了角色卡与世界底稿，就按这个世界的类型发牌：无限流发副本，剧本杀发场次，穿越发落点，快穿发一个世界。每一处都要接得上他们刚走出来的那一处——同一趟旅程，不是随机抽签。走过的地方不重复。',
-            '「换处」只看一件事：出口条件在正文里落地了没。没落地就 HOLD，哪怕戏很闷。玩家自己掉头走了、被赶出去了，也算落地。',
+            '二、落一手。不换地方，往此刻这一处里放一件事：',
+            '· 线索：一样能被看见、被拿起来、被听到的东西。它只呈现，不解释。',
+            '· 变故：局面变了——有人来了、有人走了、规矩改了一条、门锁上了、有人说了一句不该说的话。',
+            '· 灾难：真的危险，会真的造成损失。别滥用；用了就别手软。',
+            '**只给事件，不给反应。** 你写的是领域里发生了什么、谁知道什么；棋子怎么反应、说什么、做什么，一个字都不写。',
+            '这一手会在玩家下一次行动之后才落下，所以要写「不请自来」的事：不需要任何一枚棋子配合也照样发生。一手只装一件事，40～140 字，写实。name 是 2～8 字的名字。',
+            '',
+            '三、不动。棋自己走得动，就看着。主持人最容易犯的错是手痒。',
+            '',
+            '什么时候用哪一样：',
+            '· 出口条件在正文里落地了 → 换一处。玩家自己掉头走了、被赶出去了，也算落地。',
+            '· 没落地，但棋停住了——原地打转、线索断了、太安稳、没人知道下一步该干什么——→ 落一手。上一手还没被接住，就别急着再落。',
+            '· 其余时候 → 不动。哪怕戏很慢。',
+            '',
+            '手里有案卷的时候：真凶是谁、怎么做的、为什么——这些是你一个人的。线索从证据链里一条一条发，由浅入深，发过的不重发；真相本身绝不写进环境的前四栏和任何一手里，那些字棋子全看得见。玩家没点揭底之前，不要让任何在场的人替你说破。',
+            '',
+            '真正的谜底——真出路、隐藏规则、谁是鬼——只能放在出口条件里或者干脆不写，绝不放进前四栏。',
+            '不杀死、不写废两位主角；危险要真，但留着活路。',
+            '引用文字一律用中文引号「」，绝不使用英文双引号 " ——它会破坏输出格式。'
+        ].join('\n'),
+
+        /* 萤火之罩 · 探案：God 自己编一份案卷 */
+        dome_case: [
+            '你是萤火之罩的 God。这一局要藏一桩案子：你来编，然后藏起来。玩家和两位主角都不知道答案——他们是来查的。',
+            '',
+            '案子要从这片地里长：',
+            '· 用角色卡、user 的人设、世界书里真实存在的人、地方、物件、旧账、规矩。凭空冒出卡里没有的凶手会很假。',
+            '· 两位主角是查案的人。可以被牵连、被怀疑、被瞒着，但真凶不是他们——除非世界底稿另有交代。',
+            '· 接得上他们此刻的处境：案子就发生在他们够得着的地方。',
+            '· 玩家在世界底稿里写了想要什么样的案子（密室、连环、失窃、陈年旧案、谁都有动机……），照着来。',
+            '',
+            '案卷五样：',
+            '· title：案名。可以公开，不剧透。',
+            '· hook：案由。棋子一入局就知道的那一两句——出了什么事，为什么轮到他们查。只写公开的部分。',
+            '· truth：完整真相。谁做的、怎么做的、为什么、什么时候、表面上指向谁、那个人为什么是冤的。写清楚，三五百字。这一栏只有你看得到。',
+            '· evidence：证据链，6～10 条，由浅入深。每条写清：是什么东西 / 哪句话 / 哪处对不上；在什么样的地方会碰到；它指向什么。其中 2 条是真实存在但容易被误读、会把人引向错误方向的。关键细节（时间、编号、人名、物件）要在两条以上的证据里互相印证——只出现一次的细节拼不起来。',
+            '· oneline：揭底时在场上说破的那一句话，40 字以内，只说结论。',
+            '',
+            '这桩案子必须有解：按你写的证据链，一个认真的人能一步步推到真相。',
             '引用文字一律用中文引号「」，绝不使用英文双引号 " ——它会破坏输出格式。'
         ].join('\n'),
 
@@ -1337,8 +1400,15 @@
         ].join('\n'),
         mist: [
             '',
-            '输出格式：若判断此刻不该换处，第一行只输出 HOLD，不输出其他任何字。',
-            '否则只输出一个 JSON 对象：{"recap":"上一处发生了什么，一句话；没有上一处就留空","scene":{"name":"","env":"","cast":"","rules":"","exit":""}}',
+            '输出格式：若此刻不该动，第一行只输出 HOLD，不输出其他任何字。',
+            '否则只输出一个 JSON 对象，二选一：',
+            '换一处：{"move":"scene","recap":"上一处发生了什么，一句话；没有上一处就留空","scene":{"name":"","env":"","cast":"","rules":"","exit":""}}',
+            '落一手：{"move":"event","event":{"kind":"线索 / 变故 / 灾难（三选一）","name":"","text":"落进此刻这一处的那件事"}}',
+            '不要任何前言后记，不要 Markdown 代码块标记，不使用酒馆宏。'
+        ].join('\n'),
+        dome_case: [
+            '',
+            '只输出一个 JSON 对象：{"title":"","hook":"","truth":"","evidence":["第一条","第二条"],"oneline":""}',
             '不要任何前言后记，不要 Markdown 代码块标记，不使用酒馆宏。'
         ].join('\n'),
         rain: [
@@ -1359,7 +1429,7 @@
         ].join('\n')
     };
 
-    var PROMPT_SLOTS = ['compiler', 'compiler_case', 'scheduler', 'god', 'inject', 'splitter', 'pilot', 'steps', 'mist', 'rain', 'bump', 'habits'];
+    var PROMPT_SLOTS = ['compiler', 'compiler_case', 'scheduler', 'god', 'inject', 'splitter', 'pilot', 'steps', 'rain', 'bump', 'mist', 'dome_case', 'habits'];
 
     /* 抽屉里四格的元信息：标题、可用占位符、代码接管了什么 */
     var PROMPT_SLOT_META = [
@@ -1395,17 +1465,21 @@
           vars: '（无）',
           owned: '「先【分析】再【步骤】、步数严格等于指定数」的格式由代码追加；贴耳注入的措辞（含「只给了事件，反应由你演」）写死在代码里。',
           rows: 9 },
-        { key: 'mist',      title: '迷雾森林 God 提示词（第三幕 · 发环境）',
+        { key: 'rain',      title: '剧情雨 God 提示词（山雨 · 往故事里投事件）',
           vars: '（无）',
-          owned: '「HOLD 或 {recap,scene}」的出牌格式由代码追加；降温语写死在代码里。',
-          rows: 9 },
-        { key: 'rain',      title: '剧情雨 God 提示词（第三幕 · 往故事里投事件）',
-          vars: '（无）',
-          owned: '输出 {name,tone,text,seed} 的格式由代码追加；落到演员耳边的那段话（含「不要淡化、不要当场化解」「只给了事件，反应由你演」）写死在代码里。',
+          owned: '（山雨页）输出 {name,tone,text,seed} 的格式由代码追加；落到演员耳边的那段话（含「不要淡化、不要当场化解」「只给了事件，反应由你演」）写死在代码里。',
           rows: 10 },
-        { key: 'bump',      title: '崎岖 God 提示词（第三幕 · 太顺了就立一道坎）',
+        { key: 'bump',      title: '崎岖 God 提示词（山雨 · 太顺了就立一道坎）',
           vars: '（无）',
           owned: '「PASS 或 {why,name,text,price}」的裁决格式由代码追加；崎岖度三档的说明、落到演员耳边的那段话（含「不许一句话解决、不许恰好早有准备」）写死在代码里。',
+          rows: 10 },
+        { key: 'mist',      title: '萤火之罩 God 提示词（主持人：布环境 · 落一手 · 不动）',
+          vars: '（无）',
+          owned: '「HOLD / 换一处 / 落一手」的出牌格式由代码追加；环境卡和每一手后面跟的那段话（「规矩是硬的」「必须实实在在地发生」）写死在代码里。',
+          rows: 12 },
+        { key: 'dome_case', title: '萤火之罩 · 探案提示词（God 自己编案卷）',
+          vars: '（无）',
+          owned: '输出 {title,hook,truth,evidence,oneline} 的格式由代码追加。案卷只进 God 的请求，不进演员上下文。',
           rows: 10 },
         { key: 'habits',    title: '习性单提示词（帷幕沙漏 · 底牌→习性）',
           vars: '（无）',
@@ -2485,17 +2559,18 @@
      * 所以单走一根：真流式（抗中转 60 秒掐线）、token 给够、温度可调。
      * 仍然只认本页的 God 连接，不跨页借。 */
     function callGodApi(label, systemPrompt, userPrompt, opts) {
-        var prof;
-        try { prof = resolveProfile('mist_api', 'God'); }
-        catch (e) { return Promise.reject(e); }
         opts = opts || {};
+        var profileKey = opts.profile || 'mist_api';   // 山雨页的雨和坎走 mist_api；萤火之罩走自己的 dome_api
+        var prof;
+        try { prof = resolveProfile(profileKey, 'God'); }
+        catch (e) { return Promise.reject(e); }
         var api = {
             url: prof.url, key: prof.key, model: prof.model,
             max_tokens: opts.max_tokens || 2000,
             temperature: opts.temperature == null ? 0.8 : opts.temperature,
             timeout_s: opts.timeout_s || 300
         };
-        return tally(usageRole('mist_api', label), systemPrompt, userPrompt, callStandaloneApi(systemPrompt, userPrompt, null, api));
+        return tally(usageRole(profileKey, label), systemPrompt, userPrompt, callStandaloneApi(systemPrompt, userPrompt, null, api));
     }
 
     /* 切换聊天：现场还原 */
@@ -2863,6 +2938,9 @@
         fillIfIdle('#lcl2_mist_api_url', s.mist_api.url);
         fillIfIdle('#lcl2_mist_api_key', s.mist_api.key);
         fillIfIdle('#lcl2_mist_api_model', s.mist_api.model);
+        fillIfIdle('#lcl2_dome_api_url', s.dome_api.url);
+        fillIfIdle('#lcl2_dome_api_key', s.dome_api.key);
+        fillIfIdle('#lcl2_dome_api_model', s.dome_api.model);
         fillIfIdle('#lcl2_rain_sum_tags', s.rain_sum_tags);
         fillIfIdle('#lcl2_rain_full_n', s.rain_full_n);
         fillIfIdle('#lcl2_ctx_strip', s.ctx_strip);
@@ -3105,8 +3183,9 @@
         renderOneLog('#lcl2_log', st && st.log);
         var ab = st && isObject(st.act_book) ? st.act_book : null;
         renderOneLog('#lcl2_act_log', ab && ab.ledger);
+        renderOneLog('#lcl2_mist_log', st && st.sky_ledger);
         var mb = st && isObject(st.mist_book) ? st.mist_book : null;
-        renderOneLog('#lcl2_mist_log', mb && mb.ledger);
+        renderOneLog('#lcl2_dome_log', mb && mb.ledger);
     }
 
     function setCompileUi(running, text) {
@@ -3176,6 +3255,11 @@
         s.mist_api.url = trim($('#lcl2_mist_api_url').val());
         s.mist_api.key = trim($('#lcl2_mist_api_key').val());
         s.mist_api.model = trim($('#lcl2_mist_api_model').val());
+        if ($('#lcl2_dome_api_url').length) {
+            s.dome_api.url = trim($('#lcl2_dome_api_url').val());
+            s.dome_api.key = trim($('#lcl2_dome_api_key').val());
+            s.dome_api.model = trim($('#lcl2_dome_api_model').val());
+        }
         if ($('#lcl2_rain_sum_tags').length) {
             s.rain_sum_tags = String($('#lcl2_rain_sum_tags').val() || '');
             s.rain_full_n = clamp(parseInt($('#lcl2_rain_full_n').val(), 10) || 0, 0, 40);
@@ -3207,7 +3291,7 @@
     /* 三页连接各管各的（v3.8.1），代价是同一套地址密钥要填三遍。
      * 这一排是「抄」不是「借」：点一下把那一页此刻的地址 / 密钥 / 模型原样抄过来，
      * 抄完两页各改各的，谁也不跟着谁变——分家的规矩不破。 */
-    var CONN_PAGES = [['api', '帷幕沙漏'], ['act_api', '星星点灯'], ['mist_api', '迷雾森林']];
+    var CONN_PAGES = [['api', '帷幕沙漏'], ['act_api', '星星点灯'], ['mist_api', '山雨'], ['dome_api', '萤火之罩']];
     function connPageName(prof) {
         for (var i = 0; i < CONN_PAGES.length; i++) if (CONN_PAGES[i][0] === prof) return CONN_PAGES[i][1];
         return prof;
@@ -3269,7 +3353,8 @@
         '  <div class="lcl2-mode-row">' +
         '    <button class="lcl2-mode lcl2-mode-on" type="button" data-page="veil" title="第一幕 · 藏信息"><span class="lcl2-mode-no">01</span><span class="lcl2-b">帷幕沙漏</span><span class="lcl2-sm">藏信息</span></button>' +
         '    <button class="lcl2-mode" type="button" data-page="act" title="第二幕 · 分镜成长"><span class="lcl2-mode-no">02</span><span class="lcl2-b">星星点灯</span><span class="lcl2-sm">分镜成长</span></button>' +
-        '    <button class="lcl2-mode" type="button" data-page="mist" title="第三幕 · 下剧情雨 / 加坎 / 发环境"><span class="lcl2-mode-no">03</span><span class="lcl2-b">迷雾森林</span><span class="lcl2-sm">雨 · 坎</span></button>' +
+        '    <button class="lcl2-mode" type="button" data-page="mist" title="山雨 · 剧情雨与崎岖：往你的戏里投东西"><span class="lcl2-mode-no">03</span><span class="lcl2-b">山雨</span><span class="lcl2-sm">雨 · 坎</span></button>' +
+        '    <button class="lcl2-mode" type="button" data-page="dome" title="萤火之罩 · 走进 God 的领域：无限流 / 剧本杀 / 穿越 / 探案"><span class="lcl2-mode-no">04</span><span class="lcl2-b">萤火之罩</span><span class="lcl2-sm">棋局</span></button>' +
         '  </div>' +
         '  <div class="lcl2-body">' +
 
@@ -3304,7 +3389,7 @@
         '        <label class="lcl2-label">玩法</label>' +
         '        <div class="lcl2-kind-row">' +
         '          <label class="lcl2-kind"><input type="radio" name="lcl2_kind" value="secret"><span>🌿 藏一个秘密<span class="lcl2-sm">真千金 · 带球跑 · 某组织是反派</span></span></label>' +
-        '          <label class="lcl2-kind"><input type="radio" name="lcl2_kind" value="case"><span>🔍 查一桩案子<span class="lcl2-sm">小案子。要跑很多地方的大案子去迷雾森林</span></span></label>' +
+        '          <label class="lcl2-kind"><input type="radio" name="lcl2_kind" value="case"><span>🔍 查一桩案子<span class="lcl2-sm">底牌你来写。想让 God 出题、自己也当玩家，去萤火之罩</span></span></label>' +
         '        </div>' +
         '        <label class="lcl2-label" id="lcl2_secret_label">隐藏脉络（写给小萤火的完整秘密，演员永远看不到这里）</label>' +
         '        <textarea id="lcl2_secret" class="text_pole lcl2-secret" rows="6" placeholder="例：她并非将军府的亲生小姐。二十年前生母把她托付至此，只留下半枚玉袖扣。她隐瞒身世，是为了护住一个还活着的人……"></textarea>' +
@@ -3449,7 +3534,7 @@
         '      <div id="lcl2_page_act" class="lcl2-page" style="display:none">' +
         '        <div id="lcl2_act_status" class="lcl2-status-text" style="margin:6px 0 10px"></div>' +
         '        <div id="lcl2_act_end" class="lcl2-act-end" style="display:none">' +
-        '          <button id="lcl2_act_mist" class="menu_button">🌫 交给迷雾森林</button>' +
+        '          <button id="lcl2_act_mist" class="menu_button">🏮 交给萤火之罩</button>' +
         '        </div>' +
 
         '        <details class="lcl2-sec" data-sec="act.steps" open><summary><span class="lcl2-no">1</span><span class="lcl2-sum-t">🎬 剧情步骤<span class="lcl2-sm">一轮一步 · 贴耳</span></span></summary>' +
@@ -3546,7 +3631,7 @@
         '          <div class="lcl2-dim lcl2-help">也可以用 <span class="lcl2-code">/lc-brief</span> 绑一个 Quick Reply，在发送前一键带上。管的轮数越多暴露面越大，建议先用 1。</div>' +
         '        </details>' +
         '        <details class="lcl2-sec" data-sec="act.conn"><summary><span class="lcl2-no">6</span><span class="lcl2-sum-t">连接<span class="lcl2-sm">本页专用：切星 · 剧情步骤 / 领航员</span></span></summary>' +
-        '          <div class="lcl2-dim lcl2-help">这一页自己的连接，与帷幕沙漏、迷雾森林互不干涉。切星与「想成步骤」都走这一条，是长任务，建议强模型（要看流式分析，地址得支持流式）；领航员只回 DONE / NOT_YET，便宜快模型足够，三项留空 = 复用本页的切星连接。</div>' +
+        '          <div class="lcl2-dim lcl2-help">这一页自己的连接，与其余三页互不干涉。切星与「想成步骤」都走这一条，是长任务，建议强模型（要看流式分析，地址得支持流式）；领航员只回 DONE / NOT_YET，便宜快模型足够，三项留空 = 复用本页的切星连接。</div>' +
         connBlockHtml('act_api', '切星连接', '大纲→幕', { compile: true, label: '切星', copy: true }) +
         '          <div class="lcl2-hr"></div>' +
         connBlockHtml('api3', '领航员连接', '判「到位」；留空复用切星连接', { optional: true, label: '领航员' }) +
@@ -3557,9 +3642,9 @@
         '      </div>' +
 
         '      <div id="lcl2_page_mist" class="lcl2-page" style="display:none">' +
-        '        <div id="lcl2_mist_status" class="lcl2-status-text" style="margin:6px 0 10px"></div>' +
+        '        <div id="lcl2_sky_status" class="lcl2-status-text" style="margin:6px 0 10px"></div>' +
         '        <details class="lcl2-sec" data-sec="mist.rain" open><summary><span class="lcl2-no">1</span><span class="lcl2-sum-t">剧情雨<span class="lcl2-sm">God 往故事里投事件</span></span></summary>' +
-        '          <div class="lcl2-dim lcl2-help">主演模型算力有限，又护着自己的角色，戏容易越演越平。开了雨，<span class="lcl2-b">God 每隔几轮往故事里投一件事</span>：它读角色卡全部、你的人设全部、角色世界书全部、未隐藏楼层的摘要，看着此刻的现场，写一件它自己最想看的事——狗血的、天马行空的、搞笑的都行。God 只给事件，怎么接是你们两个人的戏。不用入林也能下。</div>' +
+        '          <div class="lcl2-dim lcl2-help">主演模型算力有限，又护着自己的角色，戏容易越演越平。开了雨，<span class="lcl2-b">God 每隔几轮往故事里投一件事</span>：它读角色卡全部、你的人设全部、角色世界书全部、未隐藏楼层的摘要，看着此刻的现场，写一件它自己最想看的事——狗血的、天马行空的、搞笑的都行。God 只给事件，怎么接是你们两个人的戏。这一页和萤火之罩不掺合：罩开着的时候，雨自动歇着。</div>' +
         '          <label class="lcl2-label">想淋什么雨（点选，可多选；一个不选 = 随 God；没有想玩的就点「＋ 自拟」）</label>' +
         '          <div id="lcl2_rain_tones" class="lcl2-chips"></div>' +
         '          <details id="lcl2_rain_depot" class="lcl2-step-think"><summary class="lcl2-dim">🗂 自拟预设仓<span id="lcl2_rain_depot_n"></span></summary>' +
@@ -3627,34 +3712,53 @@
         '            <div class="lcl2-row"><button id="lcl2_bump_reset" class="menu_button lcl2-danger">清空坎迹</button></div>' +
         '          </details>' +
         '        </details>' +
-        '        <div class="lcl2-sub" style="margin-top:14px"><span class="lcl2-b">迷雾森林</span><span class="lcl2-sm lcl2-dim">　可选 · 无限流 / 剧本杀 / 快穿：God 一处一处发环境</span></div>' +
-        '        <details class="lcl2-sec" data-sec="mist.premise"><summary><span class="lcl2-no">4</span><span class="lcl2-sum-t">世界底稿<span class="lcl2-sm">只给 God 看</span></span></summary>' +
-        '          <div class="lcl2-dim lcl2-help">无限流、剧本杀、穿越、快穿——一处一处走，走到哪儿 God 才点亮哪儿。<span class="lcl2-b">user 和演员都是玩家</span>，谁也不知道下一处是什么。这里写这个世界的规矩：什么类型、一处长什么样、靠什么走出去、你想要的调子。God 会连角色卡一起读。</div>' +
-        '          <textarea id="lcl2_mist_premise" class="text_pole" rows="6" placeholder="例：无限流。每个副本是一座规则怪谈式的场所（医院、学校、夜班列车……），进门有一张公开规则表，其中一条是假的。走出去的条件是找到出口并活着离开。副本之间在一个白色候车厅休整。调子：克制，从日常里长出来的怕，不血腥。"></textarea>' +
-        '          <div class="lcl2-grid"><div><label class="lcl2-label">每几轮让 God 看一眼（判此处走完没）</label><input id="lcl2_mist_interval" class="text_pole" type="number" min="1" max="99"></div></div>' +
+        '        <details class="lcl2-sec" data-sec="mist.conn"><summary><span class="lcl2-no">4</span><span class="lcl2-sum-t">连接<span class="lcl2-sm">本页专用：God</span></span></summary>' +
+        '          <div class="lcl2-dim lcl2-help">这一页自己的连接，与其余三页互不干涉。下雨和加坎是同一位 God、同一条连接。它要读角色卡、人设、世界书全部和一路的摘要，建议强模型、长上下文；地址要支持流式。</div>' +
+        connBlockHtml('mist_api', 'God 连接', '下剧情雨 / 加坎', { label: 'God', copy: true }) +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.run"><summary><span class="lcl2-no">5</span><span class="lcl2-sum-t">走</span></summary>' +
+        '        <details class="lcl2-sec" data-sec="mist.log"><summary><span class="lcl2-no">5</span><span class="lcl2-sum-t">山雨日志<span class="lcl2-sm">雨和坎都记在这里</span></span></summary>' +
+        '          <div id="lcl2_mist_log" class="lcl2-log"></div>' +
+        '        </details>' +
+        '      </div>' +
+
+        '      <div id="lcl2_page_dome" class="lcl2-page" style="display:none">' +
+        '        <div id="lcl2_dome_status" class="lcl2-status-text" style="margin:6px 0 10px"></div>' +
+        '        <details class="lcl2-sec" data-sec="dome.premise" open><summary><span class="lcl2-no">1</span><span class="lcl2-sum-t">这一局<span class="lcl2-sm">底稿只给 God 看</span></span></summary>' +
+        '          <div class="lcl2-dim lcl2-help">无限流、剧本杀、穿越、快穿、探案——<span class="lcl2-b">这一页是你走进 God 的领域</span>。你和演员都是棋子，本子在 God 手里：它布置环境、放线索、降变故，看着你们走。这里写这一局的规矩：什么类型、一处长什么样、靠什么走出去、想要的调子。不写也行，God 会照角色卡布局。罩开着的时候，山雨页的剧情雨和崎岖自动歇着。</div>' +
+        '          <textarea id="lcl2_mist_premise" class="text_pole" rows="6" placeholder="例：无限流。每个副本是一座规则怪谈式的场所（医院、学校、夜班列车……），进门有一张公开规则表，其中一条是假的。走出去的条件是找到出口并活着离开。副本之间在一个白色候车厅休整。调子：克制，从日常里长出来的怕，不血腥。"></textarea>' +
+        '          <label class="checkbox_label"><input id="lcl2_dome_case_on" type="checkbox"><span>这一局藏一桩案子（God 照角色卡自己编、自己藏；你也不知道答案，和 char、NPC 一起查）</span></label>' +
+        '          <div class="lcl2-grid"><div><label class="lcl2-label">每几轮 God 看一眼棋局</label><input id="lcl2_mist_interval" class="text_pole" type="number" min="1" max="99"></div></div>' +
+        '        </details>' +
+        '        <details class="lcl2-sec" data-sec="dome.run" open><summary><span class="lcl2-no">2</span><span class="lcl2-sum-t">棋局</span></summary>' +
         '          <div class="lcl2-row">' +
-        '            <button id="lcl2_mist_enter" class="menu_button lcl2-manual">🌫 入林</button>' +
+        '            <button id="lcl2_mist_enter" class="menu_button lcl2-manual">🏮 入罩</button>' +
         '            <button id="lcl2_mist_next" class="menu_button">换一处 →</button>' +
-        '            <button id="lcl2_mist_leave" class="menu_button lcl2-danger-soft">散雾</button>' +
+        '            <button id="lcl2_dome_act" class="menu_button">God 落一手</button>' +
+        '            <button id="lcl2_mist_leave" class="menu_button lcl2-danger-soft">收罩</button>' +
         '          </div>' +
         '          <div id="lcl2_mist_god_state" class="lcl2-dim"></div>' +
-        '          <div class="lcl2-dim lcl2-help">入林：God 读角色卡与现场，发第一处，当场挂上。之后每隔几轮 God 看一眼「出口条件」落地没：落地了就备好下一处，你下一次行动换过去；没落地就等。「换一处」是你决定走了，God 不判断直接发。「散雾」撤下环境、停止巡视，足迹留着。God 的连接在本页的「连接」一格，建议强模型。入了林再下雨，雨会落在这一处里。</div>' +
-        '          <div class="lcl2-row"><button id="lcl2_mist_reset" class="menu_button lcl2-danger">清空足迹</button></div>' +
+        '          <div id="lcl2_dome_event"></div>' +
+        '          <div class="lcl2-row"><button id="lcl2_dome_skip" class="menu_button">这一手不要</button></div>' +
+        '          <div class="lcl2-dim lcl2-help">入罩：God 读角色卡与现场，布第一处，当场挂上（勾了藏案子就先编案卷）。之后每隔几轮它看一眼棋局，三选一：<span class="lcl2-b">不动</span>；出口条件落地了就<span class="lcl2-b">换一处</span>；棋停住了就<span class="lcl2-b">落一手</span>——线索、变故或灾难。它备好的那一步在你下一次行动时落下。「换一处」是你决定走了；「God 落一手」是你不想等、让它现在就来。「收罩」撤下环境、God 不再看，足迹和案卷留着。这一页的注入比别处硬：规矩是硬的，落下的手必须发生。</div>' +
+        '          <div class="lcl2-row"><button id="lcl2_mist_reset" class="menu_button lcl2-danger">清空这一局</button></div>' +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.now"><summary><span class="lcl2-no">6</span><span class="lcl2-sum-t">此刻所在</span></summary>' +
+        '        <details class="lcl2-sec" data-sec="dome.now" open><summary><span class="lcl2-no">3</span><span class="lcl2-sum-t">此刻所在</span></summary>' +
         '          <div id="lcl2_mist_current"></div>' +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.trail"><summary><span class="lcl2-no">7</span><span class="lcl2-sum-t">足迹</span></summary>' +
+        '        <details class="lcl2-sec" data-sec="dome.case"><summary><span class="lcl2-no">4</span><span class="lcl2-sum-t">案卷<span class="lcl2-sm">God 藏着的那桩案子</span></span></summary>' +
+        '          <div class="lcl2-dim lcl2-help">勾了「藏一桩案子」，入罩时 God 先照角色卡编一份案卷：谁做的、怎么做的、为什么、一条由浅入深的证据链。它只在 God 手里，不进演员的上下文，这里也默认折着不给你看。线索由 God 从证据链里一条条放。查到你觉得差不多了，点「揭底」：案卷摊开给你，真相的那一句话落到场上由演员说破。帷幕沙漏里也有案子玩法，区别是那边底牌你来写、你是出题人；这里 God 出题，你也是玩家。</div>' +
+        '          <div id="lcl2_dome_case"></div>' +
+        '          <div class="lcl2-row"><button id="lcl2_dome_reveal" class="menu_button lcl2-manual">🎴 揭底</button><button id="lcl2_dome_case_drop" class="menu_button lcl2-danger-soft">换一桩案子</button></div>' +
+        '        </details>' +
+        '        <details class="lcl2-sec" data-sec="dome.trail"><summary><span class="lcl2-no">5</span><span class="lcl2-sum-t">足迹<span class="lcl2-sm">走过的每一处、落过的每一手</span></span></summary>' +
         '          <div id="lcl2_mist_trail"></div>' +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.conn"><summary><span class="lcl2-no">8</span><span class="lcl2-sum-t">连接<span class="lcl2-sm">本页专用：God</span></span></summary>' +
-        '          <div class="lcl2-dim lcl2-help">这一页自己的连接，与前两幕互不干涉。下雨、加坎和发环境是同一位 God、同一条连接。它要读角色卡、人设、世界书全部和一路的摘要，建议强模型、长上下文；地址要支持流式。</div>' +
-        connBlockHtml('mist_api', 'God 连接', '下剧情雨 / 加坎 / 发环境', { label: 'God', copy: true }) +
+        '        <details class="lcl2-sec" data-sec="dome.conn"><summary><span class="lcl2-no">6</span><span class="lcl2-sum-t">连接<span class="lcl2-sm">本页专用：God</span></span></summary>' +
+        '          <div class="lcl2-dim lcl2-help">这一页自己的连接，与其余三页互不干涉。主持一局要读角色卡、人设、世界书，编案卷、布环境、判棋局，建议强模型、长上下文；地址要支持流式。从旧版升上来的，这里已经抄好了原来迷雾森林用的那条。</div>' +
+        connBlockHtml('dome_api', 'God 连接', '布环境 / 落一手 / 编案卷', { label: 'God', copy: true }) +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.log"><summary><span class="lcl2-no">9</span><span class="lcl2-sum-t">雾林日志<span class="lcl2-sm">雨、坎和林子都记在这里</span></span></summary>' +
-        '          <div id="lcl2_mist_log" class="lcl2-log"></div>' +
+        '        <details class="lcl2-sec" data-sec="dome.log"><summary><span class="lcl2-no">7</span><span class="lcl2-sum-t">罩内日志</span></summary>' +
+        '          <div id="lcl2_dome_log" class="lcl2-log"></div>' +
         '        </details>' +
         '      </div>' +
 
@@ -3674,7 +3778,7 @@
         '          <div class="lcl2-dim lcl2-help">勾上要带走的，「复制」把它们打成一段文字放进剪贴板；到另一个聊天的这里粘进来点「导入」。只搬剧本不搬进度——导入后线索从头发、幕本从头演。<span class="lcl2-b">第一幕那一份里有秘密原文</span>，别把它贴到演员看得到的地方。导入的线索、「不准」、步骤照样过本地安检。</div>' +
         '          <label class="checkbox_label"><input id="lcl2_move_veil" type="checkbox" checked><span>第一幕：秘密 · 禁词 · 线索 · 习性单</span></label>' +
         '          <label class="checkbox_label"><input id="lcl2_move_act" type="checkbox" checked><span>第二幕：大纲 · 幕本 · 剧情步骤</span></label>' +
-        '          <label class="checkbox_label"><input id="lcl2_move_mist" type="checkbox" checked><span>第三幕：雨的口味 · 世界底稿</span></label>' +
+        '          <label class="checkbox_label"><input id="lcl2_move_mist" type="checkbox" checked><span>山雨与萤火之罩：雨的口味 · 世界底稿</span></label>' +
         '          <div class="lcl2-row"><button id="lcl2_board_copy" type="button" class="menu_button lcl2-manual">📋 复制</button></div>' +
         '          <textarea id="lcl2_board_text" class="text_pole" rows="3" placeholder="把在别的聊天里复制的那一整段粘到这里"></textarea>' +
         '          <div class="lcl2-row"><button id="lcl2_board_import" type="button" class="menu_button">📥 导入</button></div>' +
@@ -3729,13 +3833,14 @@
     /* 切页用显示/隐藏，绝不重建 DOM——重建会踩掉输入框焦点，
      * 那是我们在 iOS 上吃过亏的老问题。选中的页记进设置，换聊天回来还在原处。 */
     function switchPage(page) {
-        var known = { veil: 1, act: 1, mist: 1 };
+        var known = { veil: 1, act: 1, mist: 1, dome: 1 };
         if (!known[page]) page = 'veil';
         settings().page = page;
         saveSettings();
         $('#lcl2_page_veil').toggle(page === 'veil');
         $('#lcl2_page_act').toggle(page === 'act');
         $('#lcl2_page_mist').toggle(page === 'mist');
+        $('#lcl2_page_dome').toggle(page === 'dome');
         $('.lcl2-mode').each(function () {
             $(this).toggleClass('lcl2-mode-on', String($(this).data('page')) === page);
         });
@@ -3768,7 +3873,7 @@
             if (st) log('运行方式切换为：' + ({ uniform: '均匀散落', smart: '智能调度', supervise: 'AI 监督' }[st.config.run_mode] || st.config.run_mode));
             renderPanel();
         });
-        $root.on('change input', '#lcl2_api_url, #lcl2_api_key, #lcl2_api_model, #lcl2_api_timeout, #lcl2_api_maxtok, #lcl2_use_tavern, #lcl2_depth, #lcl2_api2_url, #lcl2_api2_key, #lcl2_api2_model, #lcl2_act_api_url, #lcl2_act_api_key, #lcl2_act_api_model, #lcl2_act_api_timeout, #lcl2_act_api_maxtok, #lcl2_act_api_use_tavern, #lcl2_api3_url, #lcl2_api3_key, #lcl2_api3_model, #lcl2_mist_api_url, #lcl2_mist_api_key, #lcl2_mist_api_model, #lcl2_rain_sum_tags, #lcl2_rain_full_n', function () {
+        $root.on('change input', '#lcl2_api_url, #lcl2_api_key, #lcl2_api_model, #lcl2_api_timeout, #lcl2_api_maxtok, #lcl2_use_tavern, #lcl2_depth, #lcl2_api2_url, #lcl2_api2_key, #lcl2_api2_model, #lcl2_act_api_url, #lcl2_act_api_key, #lcl2_act_api_model, #lcl2_act_api_timeout, #lcl2_act_api_maxtok, #lcl2_act_api_use_tavern, #lcl2_api3_url, #lcl2_api3_key, #lcl2_api3_model, #lcl2_mist_api_url, #lcl2_mist_api_key, #lcl2_mist_api_model, #lcl2_dome_api_url, #lcl2_dome_api_key, #lcl2_dome_api_model, #lcl2_rain_sum_tags, #lcl2_rain_full_n', function () {
             readFormIntoSettings();
             renderGuide();   // 填上地址，引路条的「接连接」当场打勾
         });
@@ -4093,7 +4198,7 @@
             askPilot(true);
         });
 
-        $root.on('click', '#lcl2_act_mist', function () { switchPage('mist'); });
+        $root.on('click', '#lcl2_act_mist', function () { switchPage('dome'); });
 
         /* ---- 第二幕 · 🎬 剧情步骤 ---- */
         $root.on('change input', '#lcl2_step_wish', function () {
@@ -4190,12 +4295,54 @@
             var mb = mistBook();
             if (mb) { mb.interval = clamp(parseInt($(this).val(), 10) || MIST_DEFAULT_INTERVAL, 1, 99); saveStory(); renderMistPanel(); }
         });
+        $root.on('change', '#lcl2_dome_case_on', function () {
+            var mb = mistBook(); if (!mb) return;
+            if (mb.on) { $(this).prop('checked', !!mb.case_on); return toast('罩开着的时候不能改。先收罩', 'warning'); }
+            mb.case_on = !!$(this).prop('checked');
+            saveStory();
+            renderMistPanel();
+        });
+        $root.on('click', '#lcl2_dome_act', domeAct);
+        $root.on('click', '#lcl2_dome_skip', domeSkipEvent);
+        $root.on('click', '#lcl2_dome_reveal', function () {
+            var mb = mistBook(); if (!mb || !mb.casefile) return;
+            if (!window.confirm('揭底：把案卷摊开给你看，真相的那一句话落到场上由演员说破。揭了就不能再藏回去。确定？')) return;
+            domeReveal();
+        });
+        $root.on('click', '#lcl2_dome_case_drop', function () {
+            var mb = mistBook(); if (!mb || !mb.casefile) return;
+            if (!window.confirm('把这份案卷撕掉？下次入罩 God 会重新编一桩。')) return;
+            domeCaseDrop();
+        });
+        $root.on('change', '.lcl2-dome-f', function () {
+            var mb = mistBook(); if (!mb) return;
+            var ev = mb.event || (mb.planned && mb.planned.event); if (!ev) return;
+            var f = String($(this).data('f'));
+            var max = { name: 24, text: DOME_EVENT_MAX }[f];
+            if (!max) return;
+            var val = trim(String($(this).val() || '')).slice(0, max);
+            var hit = forbidLeakCheck(val);
+            if (hit) { toast('这里有和第一幕秘密重合的字（' + hit + '），演员会原样看到。换个说法。', 'warning'); $(this).val(ev[f] || ''); return; }
+            var hit2 = ev.kind === '揭底' ? null : domeCaseLeak(val);
+            if (hit2) { toast('这里把案卷的真相原样带出来了（' + hit2 + '），演员会原样看到。换个说法。', 'warning'); $(this).val(ev[f] || ''); return; }
+            if (hasResidualMacro(val)) { toast('这里有酒馆宏（两层花括号），注入时会被二次展开。去掉它。', 'warning'); $(this).val(ev[f] || ''); return; }
+            if (f === 'text' && !val) { toast('正文不能空着。不想要这一手就点「这一手不要」', 'warning'); $(this).val(ev.text); return; }
+            ev[f] = val;
+            if (ev === mb.event) domeInjectEvent();
+            saveStory();
+            renderMistPanel();
+        });
+        $root.on('blur', '.lcl2-dome-f', function () {
+            setTimeout(function () {
+                if (domeEventDirty && !$('#lcl2_dome_event').find('textarea:focus, input:focus').length) renderMistPanel(true);
+            }, 0);
+        });
         $root.on('click', '#lcl2_mist_enter', mistEnter);
         $root.on('click', '#lcl2_mist_next', mistNext);
         $root.on('click', '#lcl2_mist_leave', mistLeave);
         $root.on('click', '#lcl2_mist_reset', function () {
             var mb = mistBook(); if (!mb) return;
-            if (!window.confirm('清空 ' + mb.scenes.length + ' 处足迹，撤下环境。底稿与间隔保留。确定？')) return;
+            if (!window.confirm('清空这一局：' + mb.scenes.length + ' 处足迹、落过的手' + (mb.casefile ? '、案卷' : '') + '，罩也会收。底稿与间隔保留。确定？')) return;
             mistReset();
         });
         $root.on('change', '.lcl2-mist-f', function () {
@@ -4209,6 +4356,12 @@
                 if (hit) {
                     toast('这一栏里有和第一幕秘密重合的字（' + hit + '），演员会原样看到。换个说法。', 'warning');
                     mistLog('⚠ 环境卡撞上了第一幕的秘密（' + hit + '），已拦下未保存。');
+                    $(this).val(cur[f] || '');
+                    return;
+                }
+                var hitCase = domeCaseLeak(val);
+                if (hitCase) {
+                    toast('这一栏把案卷的真相原样带出来了（' + hitCase + '），演员会原样看到。换个说法。', 'warning');
                     $(this).val(cur[f] || '');
                     return;
                 }
@@ -5992,34 +6145,72 @@
     }
 
     /* ================================================================
-     * 8b. 第三幕 · 迷雾森林
+     * 8b. 第四页 · 萤火之罩（v3.17；前身是 v3.8 的「迷雾森林」）
      *
-     * 给无限流 / 剧本杀 / 穿越 / 快穿。前两幕管的是「演员不能拿全量信息」，
-     * 这一幕反过来：user 和演员都是玩家，谁也不知道下一处是哪儿——
-     * 剧本在 God 手里，God 走到哪儿点亮哪儿，一次只发一处环境。
+     * 给无限流 / 剧本杀 / 穿越 / 快穿 / 探案。前几页管的是「往你的戏里放东西」，
+     * 这一页反过来：是你走进 God 的领域。user 和演员都是棋子，本子在 God 手里——
+     * 它布置环境、放线索、降变故，看着棋子走。它是这一局的主持人（DM）。
      *
-     * 与前两幕完全分家：自己的账本（mist_book）、通道（INJECT_KEY_MIST）、日志。
-     * God 走本页自己的连接（mist_api）。
+     * God 每一眼可以做三件事之一：
+     *   HOLD   棋自己走得动，不动
+     *   换一处 出口条件落地了：给上一处结账，点亮下一处（环境卡，常驻）
+     *   落一手 往这一处里放一件事：线索 / 变故 / 灾难（贴耳，占一个回复位）
+     *
+     * 探案：勾了「藏一桩案子」，入罩时 God 先照角色卡自己编一份案卷（谁、怎么做的、为什么、证据链），
+     * 藏起来。你也不知道答案。之后的线索从案卷的证据链里一条条发，最后由你点「揭底」。
+     *
+     * 分家：自己的账本（mist_book）、两条通道（环境卡 INJECT_KEY_MIST / 这一手 INJECT_KEY_DOME）、
+     * 自己的连接（dome_api）、自己的日志。罩开着的时候，山雨页的剧情雨和崎岖自动歇着——
+     * 罩里的 God 自己会放事，再叠一层，一回合里演员接不住。
+     *
+     * 历史原因：这一块在代码里仍叫 mist（旧名），账本键也没改——改了老聊天里的底稿和足迹就找不到了。
+     * 新加的东西用 dome 前缀。
      * ================================================================ */
 
-    var MIST_DEFAULT_INTERVAL = 4;   // 每几轮让 God 看一眼「此处走完没」
+    var MIST_DEFAULT_INTERVAL = 3;   // 每几轮 God 看一眼棋局
     var MIST_MAX_SCENES = 60;
     var MIST_FIELD_MAX = 1200;
-    /* 降温语写死，不进编辑区：模型刚拿到一张环境卡，天然想把上面每样东西都当场用一遍 */
-    var MIST_COOLDOWN = '这是此刻的环境，不是本回合的任务。世界只按上面的规矩回应，不多给也不少给。在场的人各自行动，谁也不知道下一处是哪里，不要替任何人抢先揭晓。不要提及这段文字本身。';
+    var DOME_EVENT_MAX = 600;
+    var DOME_EVENT_KEEP = 60;        // 落过的手最多留多少
+    var DOME_KINDS = ['线索', '变故', '灾难'];
+    var DOME_CASE_WINDOW = 10;       // 公开文字与案卷真相连续重合几个字算泄底（比秘密的 8 字宽：案卷里满是会公开出现的人名地名）
+
+    /* 环境卡后面跟的那段话：写死，不进编辑区。
+     * 迷雾森林时代这里是一句「降温语」（这是环境不是任务）。罩不降温：这是 God 的领域，规矩是硬的。 */
+    var MIST_COOLDOWN = [
+        '你们此刻身在一片被罩住的领域里。上面写的不是建议，是这片领域此刻的事实：地方就是这个地方，在场的就是这些人和物，规矩是硬的——守了有守的结果，破了有破的代价，没有例外，也没有谁能替谁豁免。',
+        '领域里的人各走各的棋：在场的人按自己的目的行动，不围着谁转，也不因为谁为难就让路。',
+        '谁也不知道这片领域的全貌，也不知道下一处是哪里。不要替任何人抢先揭晓，不要让谁恰好知道出路。不要提及这段文字本身。'
+    ].join('\n');
+
+    /* 「这一手」后面跟的话：头尾共用，中间按是哪一种手换一句。 */
+    var DOME_EVENT_TRAILER = {
+        head: '这是这片领域的主人此刻落下的一手，是已经发生的事实，不是谁的打算。本回合的正文里它必须实实在在地发生：看得见，躲不开。',
+        '线索': '它只是出现在那里。不要解释它意味着什么，不要让任何人当场推出结论——看见了、拿起来了、起疑了，到此为止。',
+        '变故': '不要淡化它，不要让它当场被化解或被解释清楚。它改变了局面；这一回合收不了场，就让它留在场上。',
+        '灾难': '它是真的危险，会真的造成损失。不许有人恰好早有准备，不许一句话脱险；这一回合里它只会更近，不会过去。',
+        '揭底': '这一回合，让这个真相在场上被说破、被摊开。它是真的，不要反转，不要再留悬念。',
+        tail: '上面只给了事件，没给反应。在场的人怎么反应、说什么、做什么，由你按各自的性格和此刻的处境来演；不要替玩家的角色做决定、说台词。这一手之后会怎样你不知道：不要往后推，不要替它收尾。不要提及这段文字本身。'
+    };
 
     function blankMistBook() {
         return {
             v: 1,
             premise: '',          // 世界底稿：只进 God 请求，永不注入
-            on: false,            // 在林中（有环境挂着 / 等着挂）
+            on: false,            // 罩开着（有环境挂着 / 等着挂）
             interval: MIST_DEFAULT_INTERVAL,
             s_round: 0,
             current_idx: -1,      // scenes 里当前这一处
             entered_round: 0,     // 当前这一处是第几轮挂上的
             asked_round: -1,      // 本轮已经问过 God（重抽不重问）
-            planned: null,        // God 备好的下一处：{for_round, scene, recap}——下一条玩家消息时换过去
+            planned: null,        // God 备好的下一步：{for_round, scene, recap} 或 {for_round, event}——下一条玩家消息时落下
             scenes: [],           // { id, name, env, cast, rules, exit, entered_round, left_round, recap }
+            event: null,          // 贴在演员耳边的这一手：{ id, kind, name, text, round, scene }
+            event_used: false,    // 这一手被至少一次生成用过
+            events: [],           // 落过的手
+            case_on: false,       // 这一局藏一桩案子
+            casefile: null,       // God 编的案卷：{ title, hook, truth, evidence[], oneline, made_round }——只进 God 请求
+            case_revealed: false,
             ledger: []
         };
     }
@@ -6031,12 +6222,22 @@
         var mb = st.mist_book;
         if (!isArray(mb.scenes)) mb.scenes = [];
         if (!isArray(mb.ledger)) mb.ledger = [];
+        if (!isArray(mb.events)) mb.events = [];
         if (typeof mb.premise !== 'string') mb.premise = '';
         if (typeof mb.interval !== 'number') mb.interval = MIST_DEFAULT_INTERVAL;
         if (typeof mb.current_idx !== 'number') mb.current_idx = -1;
         if (typeof mb.entered_round !== 'number') mb.entered_round = 0;
         if (typeof mb.asked_round !== 'number') mb.asked_round = -1;
+        if (!isObject(mb.event)) mb.event = null;
+        if (!isObject(mb.casefile) || !trim(mb.casefile.truth)) mb.casefile = null;
+        if (!isObject(mb.planned) || (!isObject(mb.planned.scene) && !isObject(mb.planned.event))) mb.planned = null;
         return mb;
+    }
+
+    /* 罩开着没有。只读，不建账本——给山雨页的雨和坎问「我该不该歇着」用。 */
+    function domeOn() {
+        var st = story();
+        return !!(st && isObject(st.mist_book) && st.mist_book.on);
     }
 
     function currentScene(mb) {
@@ -6054,10 +6255,10 @@
         pushLog(mb.ledger, msg);
         saveStory();
         renderLogSoon();
-        noteAlert('mist', msg);
+        noteAlert('dome', msg);
     }
 
-    /* ---- 第四条注入通道：此刻所在（常驻） ---- */
+    /* ---- 通道一：此刻所在（环境卡，常驻） ---- */
 
     function mistInject(text) {
         var c = ctx();
@@ -6075,7 +6276,7 @@
     /* 环境卡正文。只给公开的四栏；「出口条件」是 God 和你的，不进演员上下文——
      * 给了演员就等于告诉它这一处怎么通关。 */
     function mistSceneText(sc) {
-        var parts = ['【此刻所在 · 常驻】'];
+        var parts = ['【萤火之罩 · 此刻所在】'];
         if (trim(sc.name)) parts.push('地方：' + trim(sc.name));
         if (trim(sc.env)) parts.push('环境：' + trim(sc.env));
         if (trim(sc.cast)) parts.push('在场：' + trim(sc.cast));
@@ -6083,6 +6284,26 @@
         parts.push('');
         parts.push(MIST_COOLDOWN);
         return parts.join('\n');
+    }
+
+    /* 公开文字里有没有把案卷的真相原样带出来。只读账本。 */
+    function domeCaseLeak(text) {
+        var st = story();
+        var cf = st && isObject(st.mist_book) ? st.mist_book.casefile : null;
+        var truth = cf && trim(cf.truth);
+        var body = trim(text).replace(/\s+/g, '');
+        if (!truth || body.length < DOME_CASE_WINDOW) return null;
+        var flat = truth.replace(/\s+/g, '');
+        for (var i = 0; i + DOME_CASE_WINDOW <= body.length; i++) {
+            var frag = body.substr(i, DOME_CASE_WINDOW);
+            if (flat.indexOf(frag) >= 0) return frag;
+        }
+        return null;
+    }
+
+    function domeSceneCaseLeak(sc) {
+        if (!sc) return null;
+        return domeCaseLeak(sc.name) || domeCaseLeak(sc.env) || domeCaseLeak(sc.cast) || domeCaseLeak(sc.rules);
     }
 
     function mistInjectScene(sc) {
@@ -6097,38 +6318,149 @@
             mistLog('✗ 这一处的环境卡和第一幕的秘密重合（' + leak + '），已拦下，没有挂给演员。改掉重合的字它会自己重新挂上。');
             return mistClearInjection();
         }
+        var caseLeak = domeSceneCaseLeak(sc);
+        if (caseLeak) {
+            mistLog('✗ 这一处的环境卡把案卷的真相带出来了（' + caseLeak + '），已拦下，没有挂给演员。改掉重合的字它会自己重新挂上。');
+            return mistClearInjection();
+        }
         mistInject(text);
+    }
+
+    /* ---- 通道二：这一手（贴耳 depth 0，占一个回复位） ---- */
+
+    function domeInject(text) {
+        var c = ctx();
+        if (!isOn()) text = '';   // 总电闸（底层）
+        try { c.setExtensionPrompt(INJECT_KEY_DOME, text, 1, 0, false, 0); }
+        catch (e) {
+            try { c.setExtensionPrompt(INJECT_KEY_DOME, text, 1, 0); }
+            catch (e2) { log('✗ 罩内这一手的注入口调用失败：' + (e2 && e2.message || e2)); }
+        }
+        noteOnAir(INJECT_KEY_DOME, text, 0);
+    }
+    function domeClearInjection() { domeInject(''); }
+
+    function domeEventText(ev) {
+        var kind = DOME_EVENT_TRAILER[ev.kind] ? ev.kind : '变故';
+        var parts = ['【萤火之罩 · ' + (kind === '揭底' ? '真相' : '这一手') + ' · 此刻落下】'];
+        var head = trim(ev.name);
+        if (kind !== '揭底') head += (head ? '　' : '') + '（' + kind + '）';
+        if (head) parts.push(head);
+        parts.push(trim(ev.text));
+        parts.push('');
+        parts.push(DOME_EVENT_TRAILER.head);
+        parts.push(DOME_EVENT_TRAILER[kind]);
+        parts.push(DOME_EVENT_TRAILER.tail);
+        return parts.join('\n');
+    }
+
+    function domeEventLeak(ev) {
+        if (!ev) return null;
+        return forbidLeakCheck(ev.text) || forbidLeakCheck(ev.name);
+    }
+
+    function domeInjectEvent() {
+        var mb = mistBook();
+        if (!mb) return;
+        var ev = mb.event;
+        if (!mb.on || !ev || !trim(ev.text)) return domeClearInjection();
+        var text = domeEventText(ev);
+        if (hasResidualMacro(text)) {
+            mistLog('⚠ 这一手里有残留宏，已拦下改为空注入。请检查它的文字。');
+            return domeClearInjection();
+        }
+        var leak = domeEventLeak(ev);
+        if (leak) {
+            mistLog('✗ 这一手的文字和第一幕的秘密重合（' + leak + '），已拦下，没有贴给演员。改掉重合的字它会自己重新贴上。');
+            return domeClearInjection();
+        }
+        // 揭底那一手说的就是真相，不查案卷；别的手不许把真相原样带出来
+        var caseLeak = ev.kind === '揭底' ? null : domeCaseLeak(ev.text);
+        if (caseLeak) {
+            mistLog('✗ 这一手把案卷的真相带出来了（' + caseLeak + '），已拦下，没有贴给演员。改掉重合的字它会自己重新贴上。');
+            return domeClearInjection();
+        }
+        domeInject(text);
     }
 
     /* ---- God：提示词、解析、安检 ---- */
 
+    function domeCaseText(cf) {
+        var lines = ['案名：' + (trim(cf.title) || '（未命名）')];
+        if (trim(cf.hook)) lines.push('案由（公开的那部分）：' + trim(cf.hook));
+        lines.push('真相：' + trim(cf.truth));
+        var ev = isArray(cf.evidence) ? cf.evidence : [];
+        if (ev.length) lines.push('证据链（由浅入深）：\n' + ev.map(function (e, i) { return '  ' + (i + 1) + '. ' + e; }).join('\n'));
+        return lines.join('\n');
+    }
+
     function mistUserPrompt(mb, materials, cur, recentText, mode) {
-        var parts = [];
-        parts.push('【世界底稿（只有你看得到）】\n' + (trim(mb.premise) || '（玩家没写底稿。按角色卡与最近正文里的世界类型来发牌。）'));
+        var parts = [], i;
+        parts.push('【世界底稿（只有你看得到）】\n' + (trim(mb.premise) || '（玩家没写底稿。按角色卡与最近正文里的世界类型来布局。）'));
         if (materials.card) parts.push('【角色与开场设定】\n' + materials.card);
+        if (materials.persona) parts.push('【user 的人设】\n' + materials.persona);
         if (materials.world) parts.push('【世界环境素材】\n' + materials.world);
+        if (mb.casefile) {
+            parts.push('【案卷（只有你看得到；玩家和两位主角都不知道）】\n' + domeCaseText(mb.casefile)
+                + (mb.case_revealed ? '\n（玩家已经揭底：真相公开了。这一局可以收尾，不要再放线索。）'
+                    : '\n线索从证据链里发：发过的不重发，由浅入深，一次只给一条，别一口气给完。真相本身绝不写进任何公开的字里。'));
+        } else if (mb.case_on) {
+            parts.push('【这一局要藏一桩案子，但案卷还没编好】\n先按世界底稿布局，不要自己临时编真相。');
+        }
         var trail = [];
-        for (var i = 0; i < mb.scenes.length; i++) {
+        for (i = 0; i < mb.scenes.length; i++) {
             if (i === mb.current_idx) continue;
             var s = mb.scenes[i];
             trail.push((i + 1) + '. ' + s.name + (trim(s.recap) ? ('——' + trim(s.recap)) : ''));
         }
         if (trail.length) parts.push('【走过的地方（不要重复）】\n' + trail.join('\n'));
+        // 落过的手：近的给全文，远的只留名字
+        var past = mb.events.slice(0);
+        if (mb.event && mb.event_used) past.push(mb.event);
+        if (past.length) {
+            var lines = [], fullFrom = Math.max(0, past.length - 10);
+            for (i = 0; i < past.length; i++) {
+                var e = past[i];
+                if (i < fullFrom) lines.push((i + 1) + '. 〔' + e.kind + '〕' + e.name);
+                else lines.push((i + 1) + '. ' + (e.round != null ? ('第 ' + e.round + ' 轮 · ') : '') + '〔' + e.kind + '〕' + e.name + (trim(e.scene) ? ('（在「' + e.scene + '」）') : '') + '：' + e.text);
+            }
+            parts.push('【你已经落过的手（从旧到新；不要重复）】\n' + lines.join('\n'));
+        }
         if (cur) {
             parts.push('【此刻所在】\n地方：' + cur.name + '\n环境：' + cur.env + '\n在场：' + cur.cast + '\n规矩：' + cur.rules
                 + '\n出口条件（只有你看得到）：' + (trim(cur.exit) || '（没写）') + '\n已在此处 ' + mistStayed(mb) + ' 轮');
         }
         parts.push('【最近正文】\n' + (recentText || '（还没有正文）'));
         if (mode === 'first') {
-            parts.push('玩家刚入林。发第一处。它要接得上角色卡和最近正文里他们此刻的处境——不是凭空空降。不可 HOLD。');
+            parts.push('棋子刚入罩。布第一处：它要接得上角色卡和最近正文里他们此刻的处境——不是凭空空降。'
+                + (mb.casefile ? '第一处里要把案由摆上台面（只摆公开的那部分）。' : '') + '只能「换一处」，不可 HOLD，不可落手。');
         } else if (mode === 'force') {
-            parts.push('玩家决定离开此处。不做判断，直接发下一处，并在 recap 里用一句话记下这一处发生了什么（若是戛然而止就照实写）。不可 HOLD。');
+            parts.push('玩家决定离开此处。不做判断，直接布下一处，并在 recap 里用一句话记下这一处发生了什么（若是戛然而止就照实写）。只能「换一处」，不可 HOLD，不可落手。');
+        } else if (mode === 'act') {
+            parts.push('玩家点了「God 落一手」。不做判断，往此刻所在这一处里落一手：线索、变故或灾难，挑此刻最该来的那一种。它会在玩家下一次行动之后落下。只能「落一手」，不可 HOLD，不可换处。');
         } else {
-            parts.push('判断：此刻所在的出口条件，在正文里落地了没？没落地就只输出 HOLD。落地了就发下一处，并在 recap 里用一句话记下这一处发生了什么。');
+            parts.push('看一眼棋局，三选一：\n· 出口条件在正文里落地了 → 换一处。\n· 没落地，但棋停住了——原地打转、线索断了、太安稳了、没人知道下一步——→ 落一手。上一手还没被接住，就别急着再落。\n· 棋自己走得动 → 只输出 HOLD。');
         }
         return parts.join('\n\n');
     }
 
+    function parseDomeEvent(obj, t) {
+        function f(k, max) { return trim(String(obj[k] == null ? '' : obj[k])).slice(0, max); }
+        var kind = f('kind', 8);
+        var norm = '变故';
+        for (var i = 0; i < DOME_KINDS.length; i++) if (kind.indexOf(DOME_KINDS[i]) >= 0) norm = DOME_KINDS[i];
+        var ev = { id: uid('dome'), kind: norm, name: f('name', 24), text: f('text', DOME_EVENT_MAX), round: null, scene: '' };
+        if (!ev.text) throw new Error('God 这一手没写正文：' + peek(t));
+        if (!ev.name) ev.name = '一手';
+        if (hasResidualMacro(ev.name + ev.text)) throw new Error('God 这一手里有酒馆宏，安检拦下');
+        var leak = domeEventLeak(ev);
+        if (leak) throw new Error('God 这一手里有和第一幕秘密重合的字（' + leak + '），安检拦下');
+        var caseLeak = domeCaseLeak(ev.text);
+        if (caseLeak) throw new Error('God 这一手把案卷的真相原样写出来了（' + caseLeak + '），安检拦下');
+        return ev;
+    }
+
+    /* 返回 {hold} / {scene, recap} / {event} */
     function parseMistVerdict(raw) {
         var t = trim(trim(raw).replace(/^```\w*\s*/, '').replace(/\s*```$/, ''));
         if (/^HOLD\b/i.test(t.replace(/^[\s\-*#>「」"']+/, ''))) return { hold: true };
@@ -6137,16 +6469,48 @@
         var data;
         try { data = JSON.parse(jsonText); }
         catch (e) { throw new Error('God 的回话不是 HOLD 也不是合法 JSON：' + peek(t)); }
-        var sc = data && isObject(data.scene) ? data.scene : (isObject(data) && data.name ? data : null);
-        if (!sc) throw new Error('God 的回话里没有 scene：' + peek(t));
+        if (!isObject(data)) throw new Error('God 的回话不是一个对象：' + peek(t));
+        var move = trim(String(data.move == null ? '' : data.move)).toLowerCase();
+        var wantsEvent = move === 'event' || (move !== 'scene' && isObject(data.event) && !isObject(data.scene));
+        if (wantsEvent) {
+            if (!isObject(data.event)) throw new Error('God 说要落一手，但没给 event：' + peek(t));
+            return { event: parseDomeEvent(data.event, t) };
+        }
+        var sc = isObject(data.scene) ? data.scene : (data.name ? data : null);
+        if (!sc) throw new Error('God 的回话里没有 scene 也没有 event：' + peek(t));
         function f(k) { return String(sc[k] == null ? '' : sc[k]).slice(0, MIST_FIELD_MAX); }
         var scene = { id: uid('mist'), name: trim(f('name')), env: trim(f('env')), cast: trim(f('cast')), rules: trim(f('rules')), exit: trim(f('exit')) };
         if (!scene.name || !scene.env) throw new Error('God 发的牌缺「地方」或「环境」：' + peek(t));
         if (hasResidualMacro(mistSceneText(scene))) throw new Error('God 发的牌里有酒馆宏，安检拦下');
         var leak = sceneLeak(scene);
         if (leak) throw new Error('God 发的牌里有和第一幕秘密重合的字（' + leak + '），安检拦下');
+        var caseLeak = domeSceneCaseLeak(scene);
+        if (caseLeak) throw new Error('God 发的牌把案卷的真相原样写进了公开的栏里（' + caseLeak + '），安检拦下');
         var recap = String(data.recap == null ? '' : data.recap).slice(0, 200);
         return { scene: scene, recap: trim(recap) };
+    }
+
+    function parseDomeCase(raw) {
+        var t = trim(trim(raw).replace(/^```\w*\s*/, '').replace(/\s*```$/, ''));
+        assertNotUpstreamRefusal(t);
+        var jsonText = recoverJsonObject(t) || t;
+        var data;
+        try { data = JSON.parse(jsonText); }
+        catch (e) { throw new Error('God 编的案卷不是合法 JSON：' + peek(t)); }
+        var d = isObject(data && data['case']) ? data['case'] : data;
+        if (!isObject(d)) throw new Error('God 编的案卷不是一个对象：' + peek(t));
+        function f(k, max) { return trim(String(d[k] == null ? '' : d[k])).slice(0, max); }
+        var evidence = [];
+        var src = isArray(d.evidence) ? d.evidence : [];
+        for (var i = 0; i < src.length && evidence.length < 16; i++) {
+            var line = trim(typeof src[i] === 'string' ? src[i] : (isObject(src[i]) ? (src[i].text || src[i].what || '') : ''));
+            if (line) evidence.push(line.slice(0, 300));
+        }
+        var cf = { title: f('title', 40), hook: f('hook', 400), truth: f('truth', 3000), evidence: evidence, oneline: f('oneline', 120), made_round: 0 };
+        if (!cf.truth) throw new Error('案卷里没有真相：' + peek(t));
+        if (evidence.length < 3) throw new Error('案卷的证据链太短（' + evidence.length + ' 条），撑不起一局：' + peek(t));
+        if (!cf.oneline) cf.oneline = cf.truth.slice(0, 60);
+        return cf;
     }
 
     /* ---- 走 ---- */
@@ -6154,8 +6518,9 @@
     var mistFlight = null;
 
     function mistGatherMaterials() {
-        var m = { card: '', world: '', story: '' };
+        var m = { card: '', persona: '', world: '', story: '' };
         m.card = characterCardText(READ_FUSE.card);
+        m.persona = userPersonaText(READ_FUSE.persona);
         m.story = recentStoryText(12, READ_FUSE.story).text;
         return readCharacterWorldBooks(READ_FUSE.world).then(function (wb) {
             m.world = (wb && wb.text) || '';
@@ -6163,9 +6528,42 @@
         }, function () { return m; });
     }
 
-    /* 换处：给上一处结账（哪轮走的、发生了什么），新的一处挂上、留痕 */
+    /* 这一手退场：落过了，记进账，撤下耳边那段话 */
+    function retireDomeEvent(mb) {
+        var ev = mb.event;
+        if (!ev) return;
+        mb.events.push(ev);
+        if (mb.events.length > DOME_EVENT_KEEP) mb.events.splice(0, mb.events.length - DOME_EVENT_KEEP);
+        mb.event = null;
+        mb.event_used = false;
+        domeClearInjection();
+    }
+
+    /* 这一手上台。plays = 它会在第几轮的回复里落下。 */
+    function stageDomeEvent(mb, ev, why, plays) {
+        var old = mb.event;
+        if (old) {
+            if (mb.event_used) retireDomeEvent(mb);
+            else mistLog('「' + old.name + '」还没落下就被换掉了，不记账。');
+        }
+        var cur = currentScene(mb);
+        ev.round = plays;
+        ev.scene = cur ? cur.name : '';
+        mb.event = ev;
+        mb.event_used = false;
+        mb.planned = null;
+        domeInjectEvent();
+        mistLog('第 ' + plays + ' 轮：God 落一手〔' + ev.kind + '〕「' + ev.name + '」' + (why ? ('——' + why) : '') + '。下一条回复里落下。');
+        saveStory();
+    }
+
+    /* 换处：给上一处结账（哪轮走的、发生了什么），新的一处挂上、留痕。台上那一手跟着上一处一起收。 */
     function enterScene(mb, scene, recap, why) {
         var from = currentScene(mb);
+        if (mb.event) {
+            if (mb.event_used) retireDomeEvent(mb);
+            else { mb.event = null; mb.event_used = false; domeClearInjection(); }
+        }
         if (from) {
             from.left_round = mb.s_round;
             if (recap) from.recap = recap;
@@ -6182,8 +6580,16 @@
         saveStory();
     }
 
-    /* God 出牌。mode: first 入林 / check 例行看一眼 / force 玩家决定走。
-     * first 与 force 是手动动作，拿到牌当场挂上；check 是后台流水线，备好等下一条玩家消息。 */
+    function domeGodCall(st, userPrompt, mode) {
+        // 判「动不动」要稳，布局和落手要活
+        return callGodApi('God', buildPrompt('mist', st), userPrompt,
+            { profile: 'dome_api', max_tokens: 2000, temperature: mode === 'check' ? 0.4 : 0.9 });
+    }
+
+    /* God 走一步。mode:
+     *   first 入罩（只许换一处）/ force 玩家决定走（只许换一处）/ act 玩家点了落一手（只许落手）
+     *   check 例行看一眼（HOLD / 换一处 / 落一手都行，备好等下一条玩家消息）
+     * first、force、act 是手动动作，拿到当场落下。 */
     function askMistGod(mode) {
         var mb = mistBook();
         if (!mb) return Promise.reject(new Error('请先打开一个聊天。'));
@@ -6194,55 +6600,130 @@
         var st = story();
         mb.asked_round = round;
         renderMistPanel();
+        var mats = null;
         mistFlight = mistGatherMaterials().then(function (materials) {
             if (chatChangedSince(homeToken)) throw new Error('切换了聊天，本次作废。');
-            // 判「走完没」要稳，发牌要活：巡视压低温度，入林与换处放开
-            return callGodApi('God', buildPrompt('mist', st), mistUserPrompt(mb, materials, cur, materials.story, mode),
-                { max_tokens: 2000, temperature: mode === 'check' ? 0.3 : 0.9 });
+            mats = materials;
+            // 这一局要藏案子、案卷还没编：先编案卷，再布第一处
+            if (mode === 'first' && mb.case_on && !mb.casefile) {
+                mistLog('God 正在照角色卡编这一局的案卷……');
+                return callGodApi('God', buildPrompt('dome_case', st), domeCasePrompt(mb, materials),
+                    { profile: 'dome_api', max_tokens: 3000, temperature: 1 }).then(function (rawCase) {
+                    if (chatChangedSince(homeToken)) throw new Error('切换了聊天，本次作废。');
+                    var fresh0 = mistBook();
+                    if (!fresh0 || !fresh0.on) throw new Error('罩已经收了，案卷作废。');
+                    var cf = parseDomeCase(rawCase);
+                    cf.made_round = fresh0.s_round;
+                    fresh0.casefile = cf;
+                    fresh0.case_revealed = false;
+                    mistLog('案卷编好了：「' + (cf.title || '未命名') + '」，证据链 ' + cf.evidence.length + ' 条。它只在 God 手里，你和两位主角都不知道。');
+                    saveStory();
+                });
+            }
+        }).then(function () {
+            return domeGodCall(st, mistUserPrompt(mistBook() || mb, mats, cur, mats.story, mode), mode);
         }).then(function (raw) {
             if (chatChangedSince(homeToken)) return;   // 人已经走了：作废，绝不写进别的聊天
             var fresh = mistBook();
-            if (!fresh || !fresh.on || fresh.current_idx !== idx) return;   // 中途散雾 / 已换处：这份过期
+            if (!fresh || !fresh.on || fresh.current_idx !== idx) return;   // 中途收罩 / 已换处：这份过期
             var verdict = parseMistVerdict(raw);
             if (verdict.hold) {
                 if (mode !== 'check') {
-                    mistLog('God 回了 HOLD（这一步不允许暂缓）。它说的是：' + peek(raw));
-                    toast('God 没发牌，再点一次', 'warning');
+                    mistLog('God 回了 HOLD（这一步不允许不动）。它说的是：' + peek(raw));
+                    toast('God 没动，再点一次', 'warning');
                 } else {
-                    mistLog('第 ' + round + ' 轮：God 看了一眼，此处还没走完。');
+                    mistLog('第 ' + round + ' 轮：God 看了一眼，棋自己走得动，不动。');
                 }
                 saveStory();
                 return;
             }
+            if (verdict.event) {
+                if (mode === 'first' || mode === 'force') throw new Error('这一步要的是一处环境，God 却落了一手：' + peek(raw));
+                if (mode === 'check') {
+                    fresh.planned = { for_round: round, event: verdict.event };
+                    mistLog('第 ' + round + ' 轮：God 备好了一手〔' + verdict.event.kind + '〕「' + verdict.event.name + '」。你的下一次行动之后落下。');
+                    toast('🏮 God 备好了一手，你下一次行动之后落下', 'info');
+                } else {
+                    stageDomeEvent(fresh, verdict.event, '你点的', fresh.s_round + 1);
+                    toast('🏮 God 落了一手「' + verdict.event.name + '」，下一条回复里落下', 'success');
+                }
+                saveStory();
+                return;
+            }
+            if (mode === 'act') throw new Error('这一步要的是落一手，God 却换了一处：' + peek(raw));
             if (mode === 'check') {
                 fresh.planned = { for_round: round, scene: verdict.scene, recap: verdict.recap };
                 mistLog('第 ' + round + ' 轮：God 判此处已走完' + (verdict.recap ? ('（' + verdict.recap + '）') : '') + '，备好了下一处「' + verdict.scene.name + '」。你的下一次行动就换过去。');
-                toast('🌫 God 备好了下一处，你下一次行动换过去', 'info');
+                toast('🏮 God 备好了下一处，你下一次行动换过去', 'info');
             } else {
-                enterScene(fresh, verdict.scene, verdict.recap, mode === 'first' ? '入林' : '你决定离开');
-                toast('🌫 「' + verdict.scene.name + '」已点亮', 'success');
+                enterScene(fresh, verdict.scene, verdict.recap, mode === 'first' ? '入罩' : '你决定离开');
+                toast('🏮 「' + verdict.scene.name + '」已点亮', 'success');
             }
             saveStory();
         }).catch(function (err) {
             if (chatChangedSince(homeToken)) return;
             var msg = String(err && err.message || err);
-            mistLog('✗ God 出牌失败：' + msg + (mode === 'check' ? '（下次到点再问）' : ''));
-            if (mode !== 'check') toast('God 出牌失败：' + msg, 'error');
+            mistLog('✗ God 这一步没走成：' + msg + (mode === 'check' ? '（下次到点再看）' : ''));
+            if (mode !== 'check') toast('God 这一步没走成：' + msg, 'error');
+            // 入罩没进成：把罩收回去。不然会卡在「罩开着但没有环境」，入罩按钮还是灰的。
+            if (mode === 'first') {
+                var back = mistBook();
+                if (back && back.on) {
+                    back.on = false;
+                    back.planned = null;
+                    mistClearInjection();
+                    domeClearInjection();
+                    saveStory();
+                    domeHushSky(false);
+                    mistLog('罩没开成，已经收回去了。查一下连接或提示词，再点「入罩」。');
+                }
+            }
         }).then(function () { mistFlight = null; renderMistPanel(true); });
         return mistFlight;
+    }
+
+    function domeCasePrompt(mb, materials) {
+        var parts = [];
+        parts.push('【世界底稿（玩家写的；写了案子的要求就照它来）】\n' + (trim(mb.premise) || '（玩家没写。案子从角色卡和世界书里长。）'));
+        if (materials.card) parts.push('【角色与开场设定】\n' + materials.card);
+        if (materials.persona) parts.push('【user 的人设】\n' + materials.persona);
+        if (materials.world) parts.push('【世界环境素材】\n' + materials.world);
+        parts.push('【最近正文（他们此刻在哪、在做什么）】\n' + (materials.story || '（还没有正文）'));
+        parts.push('为这一局编一桩案子。只输出 JSON。');
+        return parts.join('\n\n');
+    }
+
+    /* 罩一开，山雨页的雨和坎歇着：耳边的撤下，进度原地不动。收罩后各自按账本贴回来。 */
+    function domeHushSky(hush) {
+        var st = story();
+        if (!st) return;
+        var rainOnNow = isObject(st.rain_book) && st.rain_book.on;
+        var bumpOnNow = isObject(st.bump_book) && st.bump_book.on;
+        if (hush) {
+            try { rainClearInjection(); } catch (e) { }
+            try { bumpClearInjection(); } catch (e2) { }
+            if (rainOnNow || bumpOnNow) skyLog('🏮 萤火之罩开了：' + [rainOnNow ? '剧情雨' : '', bumpOnNow ? '崎岖' : ''].filter(Boolean).join('和') + '先歇着，进度原地不动。收罩后接着来。');
+        } else {
+            try { rainInjectActive(); } catch (e3) { }
+            try { bumpInjectActive(); } catch (e4) { }
+            if (rainOnNow || bumpOnNow) skyLog('🏮 萤火之罩收了：' + [rainOnNow ? '剧情雨' : '', bumpOnNow ? '崎岖' : ''].filter(Boolean).join('和') + '接着来。');
+        }
     }
 
     function mistEnter() {
         if (powerGate()) return;
         var mb = mistBook();
         if (!mb) return toast('请先打开一个聊天', 'warning');
-        if (mb.on) return toast('已经在林中了。想走就点「换一处」', 'info');
+        if (mb.on) return toast('已经在罩里了。想走就点「换一处」', 'info');
         mb.premise = String($('#lcl2_mist_premise').val() || mb.premise || '');
         mb.on = true;
-        if (!mb.scenes.length) { mb.s_round = 0; mb.entered_round = 0; }   // 有足迹的是散雾后重进：轮钟接着数，足迹区间才对得上
+        if (!mb.scenes.length) { mb.s_round = 0; mb.entered_round = 0; }   // 有足迹的是收罩后重进：轮钟接着数，足迹区间才对得上
         mb.planned = null;
+        mb.event = null;
+        mb.event_used = false;
         readFormIntoSettings();
-        mistLog(mb.scenes.length ? '🌫 重新入林。God 正在读足迹与现场，发下一处……' : '🌫 入林。God 正在读角色卡与现场，发第一处……');
+        domeHushSky(true);
+        mistLog(mb.scenes.length ? '🏮 重新入罩。God 正在读足迹与现场，布下一处……' : '🏮 入罩。God 正在读角色卡与现场，布第一处……');
         saveStory();
         askMistGod('first').catch(function () { });
     }
@@ -6250,66 +6731,138 @@
     function mistNext() {
         if (powerGate()) return;
         var mb = mistBook();
-        if (!mb || !mb.on) return toast('先入林', 'warning');
-        if (!currentScene(mb)) return toast('第一处还没发下来', 'info');
+        if (!mb || !mb.on) return toast('先入罩', 'warning');
+        if (!currentScene(mb)) return toast('第一处还没布下来', 'info');
         readFormIntoSettings();
-        mb.planned = null;   // 备好的那张也作废——你要的是「现在走」，God 重新看
+        mb.planned = null;   // 备好的那一步也作废——你要的是「现在走」，God 重新看
         askMistGod('force').catch(function () { });
     }
 
-    /* 散雾：撤下环境，停止 God 巡视。足迹保留。 */
+    /* God 落一手：不等到点。备着的作废，God 按此刻的棋局落。 */
+    function domeAct() {
+        if (powerGate()) return;
+        var mb = mistBook();
+        if (!mb || !mb.on) return toast('先入罩', 'warning');
+        if (!currentScene(mb)) return toast('第一处还没布下来', 'info');
+        if (mistFlight) return toast('God 正在看，稍等', 'info');
+        readFormIntoSettings();
+        mb.planned = null;
+        askMistGod('act').catch(function () { });
+    }
+
+    /* 这一手不要：台上的撤下、备着的那一手作废。 */
+    function domeSkipEvent() {
+        var mb = mistBook();
+        if (!mb) return;
+        var names = [];
+        if (mb.event) {
+            names.push(mb.event.name);
+            if (mb.event_used) retireDomeEvent(mb);
+            else { mb.event = null; mb.event_used = false; domeClearInjection(); }
+        }
+        if (mb.planned && mb.planned.event) { names.push(mb.planned.event.name); mb.planned = null; }
+        if (!names.length) return;
+        mistLog('第 ' + mb.s_round + ' 轮：撤下「' + names.join('」「') + '」。罩还开着，到点 God 再看。');
+        saveStory();
+        renderMistPanel(true);
+    }
+
+    /* 揭底：案卷摊给你看；真相的那一句话当场落到场上，给演员说破用。 */
+    function domeReveal() {
+        var mb = mistBook();
+        if (!mb || !mb.casefile) return toast('这一局没有案卷', 'info');
+        if (mb.case_revealed) return toast('已经揭过底了，案卷在下面', 'info');
+        mb.case_revealed = true;
+        mb.planned = null;
+        if (mb.on && currentScene(mb) && !powerGate()) {
+            stageDomeEvent(mb, { id: uid('dome'), kind: '揭底', name: '真相大白', text: trim(mb.casefile.oneline) || trim(mb.casefile.truth).slice(0, 120), round: null, scene: '' }, '你点了揭底', mb.s_round + 1);
+        }
+        mistLog('🎴 揭底。案卷摊开了；真相的那一句话已经落到场上，下一条回复里说破。');
+        toast('🎴 案卷摊开了', 'success');
+        saveStory();
+        renderMistPanel(true);
+    }
+
+    /* 换一桩案子：把案卷撕掉。只能在罩外做——罩里换案子，前面发过的线索就全对不上了。 */
+    function domeCaseDrop() {
+        var mb = mistBook();
+        if (!mb || !mb.casefile) return;
+        if (mb.on) return toast('罩还开着。先收罩，再换案子', 'warning');
+        mb.casefile = null;
+        mb.case_revealed = false;
+        mistLog('案卷撕掉了。下次入罩，God 重新编一桩。');
+        saveStory();
+        renderMistPanel(true);
+    }
+
+    /* 收罩：撤下环境与这一手，God 不再看。足迹留着。 */
     function mistLeave() {
         var mb = mistBook();
         if (!mb || !mb.on) return;
         var cur = currentScene(mb);
         if (cur && !cur.left_round) cur.left_round = mb.s_round;
+        if (mb.event && mb.event_used) retireDomeEvent(mb);
+        mb.event = null;
+        mb.event_used = false;
         mb.on = false;
         mb.planned = null;
         mistClearInjection();
-        mistLog('第 ' + mb.s_round + ' 轮：散雾。环境已撤下，God 不再巡视。足迹留着，重新入林会接着走。');
-        toast('雾散了', 'info');
+        domeClearInjection();
+        mistLog('第 ' + mb.s_round + ' 轮：收罩。环境已撤下，God 不再看。足迹和案卷留着，重新入罩会接着走。');
+        toast('罩收了', 'info');
         saveStory();
+        domeHushSky(false);
         renderMistPanel(true);
     }
 
     function mistReset() {
         var mb = mistBook();
         if (!mb) return;
+        var wasOn = mb.on;
         var fresh = blankMistBook();
         fresh.premise = mb.premise;
         fresh.interval = mb.interval;
+        fresh.case_on = mb.case_on;
+        fresh.ledger = mb.ledger;
         var st = story();
         st.mist_book = fresh;
         mistClearInjection();
+        domeClearInjection();
         saveStory();
-        mistLog('足迹已清空。底稿与间隔保留。');
+        mistLog('足迹、落过的手和案卷都清空了，罩也收了。底稿与间隔保留。');
+        if (wasOn) domeHushSky(false);
         renderMistPanel(true);
     }
 
     /* ---- 事件 ---- */
 
+    /* 你发消息：台上那一手若已落过 → 退场记账；God 备好的那一步此刻落下
+     *（注入同步发生在玩家消息事件里，时序与其余通道一致）。 */
     function mistOnUserMessage() {
         var mb = mistBook();
         if (!mb || !mb.on) return;
         mb.s_round += 1;
-        // God 备好的下一处，此刻换过去——注入同步发生在玩家消息事件里，时序与前两幕一致
+        if (mb.event && mb.event_used) retireDomeEvent(mb);
         var p = mb.planned;
-        if (p && p.scene && p.for_round < mb.s_round) {
-            enterScene(mb, p.scene, p.recap, 'God 判上一处已走完');
+        if (p && p.for_round < mb.s_round) {
+            if (p.scene) enterScene(mb, p.scene, p.recap, 'God 判上一处已走完');
+            else if (p.event && !mb.event) stageDomeEvent(mb, p.event, '', mb.s_round);
         }
         saveStory();
         renderMistPanel();
     }
 
-    /* 回复落地：到点让 God 看一眼。每隔 interval 轮问一次，同一轮重抽不重问。 */
+    /* 回复落地：台上那一手算落过一次；到点让 God 看一眼。每隔 interval 轮看一次，同一轮重抽不重看。 */
     function mistOnAiMessage() {
         var mb = mistBook();
-        if (!mb || !mb.on || mb.planned) return;
+        if (!mb || !mb.on) return;
+        if (mb.event && !mb.event_used) { mb.event_used = true; saveStory(); }
+        if (mb.planned) { renderMistPanel(); return; }
         var cur = currentScene(mb);
         if (!cur) return;
         var stayed = mistStayed(mb);
         var every = clamp(parseInt(mb.interval, 10) || MIST_DEFAULT_INTERVAL, 1, 99);
-        if (stayed <= 0 || stayed % every !== 0) return;
+        if (stayed <= 0 || stayed % every !== 0) { renderMistPanel(); return; }
         if (mb.asked_round === mb.s_round) return;
         if (mistFlight) return;
         askMistGod('check').catch(function () { });
@@ -6317,58 +6870,74 @@
 
     function mistOnChatChanged() {
         mistClearInjection();
+        domeClearInjection();
         if (!isOn()) return;   // 总电闸：只清不挂
         var mb = mistBook();
         if (!mb || !mb.on) return;
         var cur = currentScene(mb);
         if (cur) mistInjectScene(cur);
+        if (mb.event) domeInjectEvent();
     }
 
     /* ---- 面板 ---- */
 
     var mistDirty = false;
+    var domeEventDirty = false;
 
     function renderMistPanel(force) {
         var $cur = $('#lcl2_mist_current');
         if (!$cur.length) return;
         renderGuide(); syncFloater();
+        // 山雨页（雨与坎）跟着一起画：全局的重画都从这里进；罩一开一收，它们的「歇着」也要跟着变
         renderRainPanel(force);
         renderBumpPanel(force);
         var mb = mistBook();
-        if (!mb) { $cur.html('<div class="lcl2-dim">（请先打开一个聊天）</div>'); $('#lcl2_mist_trail').html(''); sayStatus('mist', '请先打开一个聊天', ''); return; }
+        if (!mb) {
+            $cur.html('<div class="lcl2-dim">（请先打开一个聊天）</div>');
+            $('#lcl2_mist_trail').html(''); $('#lcl2_dome_event').html(''); $('#lcl2_dome_case').html('');
+            sayStatus('dome', '请先打开一个聊天', '');
+            return;
+        }
         var cur = currentScene(mb);
         var every = clamp(parseInt(mb.interval, 10) || MIST_DEFAULT_INTERVAL, 1, 99);
 
         var statusText;
-        if (!mb.on) statusText = '还没入林' + (mb.scenes.length ? (' · 足迹 ' + mb.scenes.length + ' 处') : '');
-        else if (!cur) statusText = '入林中 · 等 God 发第一处';
+        if (!mb.on) statusText = '罩收着' + (mb.scenes.length ? (' · 足迹 ' + mb.scenes.length + ' 处') : '');
+        else if (!cur) statusText = '入罩中 · 等 God 布第一处';
         else statusText = '第 ' + (mb.current_idx + 1) + ' 处「' + cur.name + '」 · 已在此 ' + mistStayed(mb) + ' 轮 · 共 ' + mb.s_round + ' 轮';
-        $('#lcl2_mist_status').text(statusText);
+        $('#lcl2_dome_status').text(statusText);
 
         var god = '';
-        if (mistFlight) god = '🌫 God 正在看……';
-        else if (mb.on && mb.planned && mb.planned.scene) god = '🌫 下一处「' + mb.planned.scene.name + '」已备好，你下一次行动换过去。';
+        if (mistFlight) god = '🏮 God 正在看棋局……';
+        else if (mb.on && mb.planned && mb.planned.scene) god = '🏮 下一处「' + mb.planned.scene.name + '」已备好，你下一次行动换过去。';
+        else if (mb.on && mb.planned && mb.planned.event) god = '🏮 God 备好了一手〔' + mb.planned.event.kind + '〕，你下一次行动之后落下。';
+        else if (mb.on && mb.event && !mb.event_used) god = '🏮 「' + mb.event.name + '」贴着，下一条回复里落下。';
         else if (mb.on && cur) {
             var stayed = mistStayed(mb);
             var nextAt = stayed <= 0 ? every : (Math.floor(stayed / every) + 1) * every;
-            god = '🌫 God 每 ' + every + ' 轮看一眼出口条件落地没。下次：在此第 ' + nextAt + ' 轮。';
+            god = '🏮 God 每 ' + every + ' 轮看一眼棋局。下次：在此第 ' + nextAt + ' 轮。';
         }
         $('#lcl2_mist_god_state').text(god).toggle(!!god);
-        sayStatus('mist', statusText, god);
+        sayStatus('dome', statusText, god);
 
         $('#lcl2_mist_enter').prop('disabled', mb.on || !!mistFlight);
         $('#lcl2_mist_next').prop('disabled', !mb.on || !cur || !!mistFlight);
+        $('#lcl2_dome_act').prop('disabled', !mb.on || !cur || !!mistFlight);
+        $('#lcl2_dome_skip').prop('disabled', !mb.on || (!mb.event && !(mb.planned && mb.planned.event)));
         $('#lcl2_mist_leave').prop('disabled', !mb.on);
-        $('#lcl2_mist_reset').prop('disabled', !mb.scenes.length || !!mistFlight);
+        $('#lcl2_mist_reset').prop('disabled', (!mb.scenes.length && !mb.casefile && !mb.events.length) || !!mistFlight);
         fillIfIdle('#lcl2_mist_premise', mb.premise);
         fillIfIdle('#lcl2_mist_interval', mb.interval);
+        $('#lcl2_dome_case_on').prop('checked', !!mb.case_on).prop('disabled', !!mb.on);
 
         renderMistTrail(mb);
+        renderDomeCase(mb);
+        renderDomeEvent(mb, force);
 
         if (!force && $cur.find('textarea:focus, input:focus').length) { mistDirty = true; return; }
         mistDirty = false;
         if (!cur) {
-            $cur.html('<div class="lcl2-dim">（还没有环境挂着。写好底稿点「入林」，God 会发第一处。）</div>');
+            $cur.html('<div class="lcl2-dim">（还没有环境挂着。点「入罩」，God 会布第一处。）</div>');
             return;
         }
         var html = '<div class="lcl2-act lcl2-act-on" data-id="' + esc(cur.id) + '">'
@@ -6388,6 +6957,49 @@
         $cur.html(html);
     }
 
+    function renderDomeEvent(mb, force) {
+        var $e = $('#lcl2_dome_event');
+        if (!$e.length) return;
+        if (!force && $e.find('textarea:focus, input:focus').length) { domeEventDirty = true; return; }
+        domeEventDirty = false;
+        var ev = mb.event || (mb.planned && mb.planned.event) || null;
+        if (!ev) { $e.html(''); return; }
+        var staged = ev === mb.event;
+        var badge = staged
+            ? (mb.event_used ? '<span class="lcl2-badge lcl2-badge-used">落下了</span>' : '<span class="lcl2-badge lcl2-badge-active">贴着</span>')
+            : '<span class="lcl2-badge">备着</span>';
+        $e.html('<div class="lcl2-act lcl2-act-on" data-id="' + esc(ev.id) + '">'
+            + '<div class="lcl2-clue-head">这一手 <span class="lcl2-badge">' + esc(ev.kind) + '</span> ' + badge
+            + (ev.round != null ? '<span class="lcl2-dim" style="margin-left:6px">第 ' + ev.round + ' 轮</span>' : '') + '</div>'
+            + '<input type="text" class="lcl2-dome-f text_pole" data-f="name" value="' + esc(ev.name) + '" placeholder="名字">'
+            + '<label class="lcl2-label">落进这一处的那件事（原样给演员；只写事件，不写谁怎么反应）</label>'
+            + '<textarea class="lcl2-dome-f text_pole" data-f="text" rows="4">' + esc(ev.text) + '</textarea>'
+            + '<div class="lcl2-dim">' + (staged ? '改了立刻重新贴上。' : '改了就按改过的落。') + '不想要：点「这一手不要」。</div>'
+            + '</div>');
+    }
+
+    function renderDomeCase(mb) {
+        var $c = $('#lcl2_dome_case');
+        if (!$c.length) return;
+        var cf = mb.casefile;
+        var html;
+        if (!cf) {
+            html = '<div class="lcl2-dim">' + (mb.case_on ? '（勾着「藏一桩案子」，案卷还没编。入罩时 God 会先照角色卡编好，再布第一处。）' : '（这一局没有藏案子。想玩探案，在 ① 里勾上「藏一桩案子」再入罩。）') + '</div>';
+        } else {
+            var given = 0;
+            for (var i = 0; i < mb.events.length; i++) if (mb.events[i].kind === '线索') given++;
+            if (mb.event && mb.event_used && mb.event.kind === '线索') given++;
+            html = '<div class="lcl2-dim">案名：<span class="lcl2-b">' + esc(cf.title || '未命名') + '</span> · 证据链 ' + cf.evidence.length + ' 条 · 已经放出 ' + given + ' 条线索'
+                + (mb.case_revealed ? ' · <span class="lcl2-b">已揭底</span>' : '') + '</div>'
+                + (trim(cf.hook) ? '<div class="lcl2-dim">案由：' + esc(cf.hook) + '</div>' : '')
+                + '<details class="lcl2-step-think"' + (mb.case_revealed ? ' open' : '') + '><summary class="lcl2-dim">' + (mb.case_revealed ? '🎴 案卷' : '🤫 偷看案卷（会被剧透；想自己查就别点）') + '</summary>'
+                + '<div class="lcl2-step-live">' + esc(domeCaseText(cf) + (trim(cf.oneline) ? ('\n揭底时说破的那一句：' + cf.oneline) : '')) + '</div></details>';
+        }
+        $('#lcl2_dome_reveal').prop('disabled', !cf || !!mb.case_revealed);
+        $('#lcl2_dome_case_drop').prop('disabled', !cf || !!mb.on);
+        if ($c.data('html') !== html) $c.html(html).data('html', html);
+    }
+
     function renderMistTrail(mb) {
         var $t = $('#lcl2_mist_trail');
         if (!$t.length) return;
@@ -6398,8 +7010,13 @@
             var isCur = i === mb.current_idx && mb.on;
             var mark = isCur ? '✦' : '✓';
             var span = '第 ' + s.entered_round + (s.left_round != null && s.left_round !== s.entered_round ? ('～' + s.left_round) : (isCur ? '～' + mb.s_round : '')) + ' 轮';
+            var hands = [];
+            for (var k = 0; k < mb.events.length; k++) if (mb.events[k].scene === s.name) hands.push('〔' + mb.events[k].kind + '〕' + mb.events[k].name);
             html += '<div class="lcl2-map-row ' + (isCur ? 'lcl2-map-cur' : 'lcl2-map-past') + '"><span class="lcl2-map-mark">' + mark + '</span>'
-                + '<span class="lcl2-map-name">' + (i + 1) + ' · ' + esc(s.name) + (trim(s.recap) ? ('<br><span class="lcl2-sm lcl2-dim">' + esc(s.recap) + '</span>') : '') + '</span>'
+                + '<span class="lcl2-map-name">' + (i + 1) + ' · ' + esc(s.name)
+                + (trim(s.recap) ? ('<br><span class="lcl2-sm lcl2-dim">' + esc(s.recap) + '</span>') : '')
+                + (hands.length ? ('<br><span class="lcl2-sm lcl2-dim">落过的手：' + esc(hands.join('、')) + '</span>') : '')
+                + '</span>'
                 + '<span class="lcl2-map-span">' + esc(span) + '</span></div>';
         }
         html += '</div>';
@@ -6564,8 +7181,8 @@
         return null;
     }
 
-    // 雨的日志记进雾林日志：同一页，同一本
-    function rainLog(msg) { mistLog(msg); }
+    // 雨的日志记进山雨日志
+    function rainLog(msg) { skyLog(msg); }
 
     /* ---- 第六条注入通道：剧情雨（depth 0，贴耳） ----
      * 和步骤一样固定 depth 0，不读「注入深度」设置：一件此刻发生的事，就该是生成前最后听到的那句。 */
@@ -6604,7 +7221,7 @@
         var rb = rainBook();
         if (!rb) return;
         var d = rb.active;
-        if (!rb.on || !d || !trim(d.text)) return rainClearInjection();
+        if (!rb.on || !d || !trim(d.text) || domeOn()) return rainClearInjection();   // 萤火之罩开着：雨歇着
         var text = rainDropText(d);
         if (hasResidualMacro(text)) {
             rainLog('⚠ 这一场雨里有残留宏，已拦下改为空注入。请检查它的文字。');
@@ -6632,13 +7249,7 @@
         m.persona = userPersonaText(RAIN_LIMITS.persona);
         var dg = storyDigest(s.rain_full_n, RAIN_LIMITS.digest, RAIN_LIMITS.recent);
         m.digest = dg.digest; m.recent = dg.recent; m.memory = dg.memory; m.stats = dg.stats;
-        // 迷雾森林若开着，雨要落在那一处里：底稿与环境卡只读，不改
-        var st = story();
-        var mb = st && isObject(st.mist_book) ? st.mist_book : null;
-        if (mb) {
-            m.premise = trim(mb.premise);
-            if (mb.on) m.scene = currentScene(mb);
-        }
+        // v3.17：不再读萤火之罩的底稿和环境卡。罩开着的时候雨和坎根本不出手，两边不掺合。
         return readCharacterWorldBooks(RAIN_LIMITS.world).then(function (wb) {
             m.world = (wb && wb.text) || '';
             return m;
@@ -6685,11 +7296,6 @@
         if (m.card) parts.push('【角色卡（全部）】\n' + m.card);
         if (m.persona) parts.push('【user 的人设（全部）】\n' + m.persona);
         if (m.world) parts.push('【角色世界书（全部启用的条目）】\n' + m.world);
-        if (m.premise) parts.push('【世界底稿（玩家写给你的）】\n' + m.premise);
-        if (m.scene) {
-            parts.push('【此刻所在（迷雾森林挂着的环境卡）】\n地方：' + m.scene.name + '\n环境：' + m.scene.env + '\n在场：' + m.scene.cast + '\n规矩：' + m.scene.rules
-                + '\n出口条件（只有你看得到，雨不要替他们达成它）：' + (trim(m.scene.exit) || '（没写）'));
-        }
         if (m.memory) parts.push('【酒馆「总结」里的摘要】\n' + m.memory);
         if (m.digest) parts.push('【故事到现在（未隐藏楼层的摘要，从旧到新）】\n' + m.digest);
         parts.push('【此刻的现场（最近几层全文）】\n' + (m.recent || '（还没有正文）'));
@@ -6833,6 +7439,7 @@
         var rb = rainBook();
         if (!rb) return toast('请先打开一个聊天', 'warning');
         if (rb.on) return toast('雨已经在下了。想立刻来一场就点「现在下一场」', 'info');
+        if (domeOn()) return toast('萤火之罩开着，雨和坎歇着。想要这一页的东西，先去第四页收罩', 'warning');
         readFormIntoSettings();
         rb.on = true;
         rb.epoch += 1;
@@ -6852,6 +7459,7 @@
         if (powerGate()) return;
         var rb = rainBook();
         if (!rb || !rb.on) return toast('先「开雨」', 'warning');
+        if (domeOn()) return toast('萤火之罩开着，雨和坎歇着。想要这一页的东西，先去第四页收罩', 'warning');
         if (rainFlight) return toast('God 正在写这一场，稍等', 'info');
         readFormIntoSettings();
         rb.planned = null;
@@ -6910,6 +7518,7 @@
     function rainOnUserMessage() {
         var rb = rainBook();
         if (!rb || !rb.on) return;
+        if (domeOn()) return;   // 萤火之罩开着：歇着，不数轮、不退场、不贴——收罩后从原地接着
         rb.s_round += 1;
         if (rb.active && rb.used) {
             var gone = rb.active;
@@ -6927,6 +7536,7 @@
     function rainOnAiMessage() {
         var rb = rainBook();
         if (!rb || !rb.on) return;
+        if (domeOn()) return;
         if (rb.active && !rb.used) { rb.used = true; saveStory(); }
         if (rb.planned || rainFlight) { renderRainPanel(); return; }
         if (rb.asked_round === rb.s_round) { renderRainPanel(); return; }
@@ -6958,12 +7568,28 @@
 
     /* ---- 面板 ---- */
 
+    /* 山雨页顶上那一行：雨和坎各自在干什么 */
+    function renderSkyStatus() {
+        var st = story();
+        if (!st) { $('#lcl2_sky_status').text('请先打开一个聊天'); sayStatus('mist', '请先打开一个聊天', ''); return; }
+        var rb = isObject(st.rain_book) ? st.rain_book : null, bb = isObject(st.bump_book) ? st.bump_book : null;
+        var bits = [];
+        bits.push(rb && rb.on ? ('雨在下 · 下过 ' + rb.drops.length + ' 场') : '雨停着');
+        bits.push(bb && bb.on ? ('在山路上 · 立过 ' + bb.bumps.length + ' 道坎') : '走着平路');
+        var text = bits.join(' ｜ ');
+        var next = '';
+        if (domeOn() && ((rb && rb.on) || (bb && bb.on))) next = '萤火之罩开着，这一页先歇着';
+        $('#lcl2_sky_status').text(text + (next ? '（' + next + '）' : ''));
+        sayStatus('mist', text, next);
+    }
+
     var rainDirty = false;
 
     function renderRainPanel(force) {
         var $card = $('#lcl2_rain_drop');
         if (!$card.length) return;
         syncFloater();
+        renderSkyStatus();
         var rb = rainBook();
         if (!rb) {
             $card.html('<div class="lcl2-dim">（请先打开一个聊天）</div>');
@@ -6974,7 +7600,8 @@
         var every = rainEvery(rb);
 
         var state = '';
-        if (rainFlight) state = '🌧 God 正在读料、写这一场……';
+        if (rb.on && domeOn()) state = '🏮 萤火之罩开着，雨先歇着，进度原地不动。收罩后接着下。';
+        else if (rainFlight) state = '🌧 God 正在读料、写这一场……';
         else if (!rb.on) state = rb.drops.length ? ('雨停着 · 下过 ' + rb.drops.length + ' 场') : '';
         else if (rb.active && !rb.used) state = '🌧 「' + (rb.blind ? '一场雨' : rb.active.name) + '」贴着，下一条回复里落下。';
         else if (rb.planned) state = '🌧 下一场' + (rb.blind ? '' : '「' + rb.planned.drop.name + '」') + '已备好，你下一次行动之后落下。';
@@ -7166,8 +7793,8 @@
         return clamp(parseInt(bb.every, 10) || BUMP_DEFAULT_EVERY, 1, 99);
     }
 
-    // 崎岖的日志也记进雾林日志：同一页，同一本
-    function bumpLog(msg) { mistLog(msg); }
+    // 崎岖的日志也记进山雨日志：同一页，同一本
+    function bumpLog(msg) { skyLog(msg); }
 
     /* ---- 第七条注入通道：崎岖（depth 0，贴耳） ---- */
 
@@ -7203,7 +7830,7 @@
         var bb = bumpBook();
         if (!bb) return;
         var b = bb.active;
-        if (!bb.on || !b || !trim(b.text)) return bumpClearInjection();
+        if (!bb.on || !b || !trim(b.text) || domeOn()) return bumpClearInjection();   // 萤火之罩开着：坎歇着
         var text = bumpText(b);
         if (hasResidualMacro(text)) {
             bumpLog('⚠ 这道坎里有残留宏，已拦下改为空注入。请检查它的文字。');
@@ -7237,14 +7864,9 @@
         if (m.card) parts.push('【角色卡（全部）】\n' + m.card);
         if (m.persona) parts.push('【user 的人设（全部）】\n' + m.persona);
         if (m.world) parts.push('【角色世界书（全部启用的条目）】\n' + m.world);
-        if (m.premise) parts.push('【世界底稿（玩家写给你的）】\n' + m.premise);
         var lv = BUMP_LEVELS[bb.level] || BUMP_LEVELS.standard;
         parts.push('【崎岖度】\n' + lv.text);
         if (trim(bb.note)) parts.push('【玩家还想说的（以这里为准；写了「不要」的绝不碰）】\n' + trim(bb.note));
-        if (m.scene) {
-            parts.push('【此刻所在（迷雾森林挂着的环境卡）】\n地方：' + m.scene.name + '\n环境：' + m.scene.env + '\n在场：' + m.scene.cast + '\n规矩：' + m.scene.rules
-                + '\n出口条件（只有你看得到；坎可以立在它前面，不要替他们达成它）：' + (trim(m.scene.exit) || '（没写）'));
-        }
         if (m.memory) parts.push('【酒馆「总结」里的摘要】\n' + m.memory);
         if (m.digest) parts.push('【故事到现在（未隐藏楼层的摘要，从旧到新）】\n' + m.digest);
 
@@ -7394,6 +8016,7 @@
         var bb = bumpBook();
         if (!bb) return toast('请先打开一个聊天', 'warning');
         if (bb.on) return toast('已经在山路上了。想立刻来一道就点「现在来一道」', 'info');
+        if (domeOn()) return toast('萤火之罩开着，雨和坎歇着。想要这一页的东西，先去第四页收罩', 'warning');
         readFormIntoSettings();
         bb.on = true;
         bb.epoch += 1;
@@ -7413,6 +8036,7 @@
         if (powerGate()) return;
         var bb = bumpBook();
         if (!bb || !bb.on) return toast('先「上路」', 'warning');
+        if (domeOn()) return toast('萤火之罩开着，雨和坎歇着。想要这一页的东西，先去第四页收罩', 'warning');
         if (bumpFlight) return toast('God 正在看，稍等', 'info');
         readFormIntoSettings();
         bb.planned = null;
@@ -7471,6 +8095,7 @@
     function bumpOnUserMessage() {
         var bb = bumpBook();
         if (!bb || !bb.on) return;
+        if (domeOn()) return;   // 萤火之罩开着：歇着
         bb.s_round += 1;
         if (bb.active && bb.used) {
             var gone = bb.active;
@@ -7488,6 +8113,7 @@
     function bumpOnAiMessage() {
         var bb = bumpBook();
         if (!bb || !bb.on) return;
+        if (domeOn()) return;
         if (bb.active && !bb.used) { bb.used = true; saveStory(); }
         if (bb.planned || bumpFlight) { renderBumpPanel(); return; }
         if (bb.asked_round === bb.s_round) { renderBumpPanel(); return; }
@@ -7523,7 +8149,8 @@
         var every = bumpEvery(bb);
 
         var state = '';
-        if (bumpFlight) state = '⛰️ God 正在看现场……';
+        if (bb.on && domeOn()) state = '🏮 萤火之罩开着，坎先歇着，进度原地不动。收罩后接着来。';
+        else if (bumpFlight) state = '⛰️ God 正在看现场……';
         else if (!bb.on) state = bb.bumps.length ? ('走着平路 · 立过 ' + bb.bumps.length + ' 道坎') : '';
         else if (bb.active && !bb.used) state = '⛰️ 「' + bb.active.name + '」贴着，下一条回复里立起来。';
         else if (bb.planned) state = '⛰️ 下一道「' + bb.planned.bump.name + '」已备好，你下一次行动之后立起来。';
@@ -7644,7 +8271,7 @@
      * 现在最近一条直接挂在对话框里；不在当前页的，那一页的页签上亮一个红点。
      * 只记在内存里：点「看日志」或 ✕ 就算知道了，换聊天、过一刻钟自动撤。 */
     var ALERT_TTL_MS = 15 * 60 * 1000;
-    var alerts = { veil: null, act: null, mist: null };
+    var alerts = { veil: null, act: null, mist: null, dome: null };
 
     function noteAlert(page, msg) {
         msg = String(msg);
@@ -7666,7 +8293,7 @@
     }
 
     function clearAlerts() {
-        alerts.veil = alerts.act = alerts.mist = null;
+        alerts.veil = alerts.act = alerts.mist = alerts.dome = null;
         renderAlerts();
         syncFloater();
     }
@@ -7712,7 +8339,7 @@
 
     function floaterState() {
         if (!isOn()) return 'off';
-        if (liveAlert('veil') || liveAlert('act') || liveAlert('mist')) return 'alert';
+        if (liveAlert('veil') || liveAlert('act') || liveAlert('mist') || liveAlert('dome')) return 'alert';
         if (compileState.running || habitsState.running || splitState.running || stepSplitState.running
             || planFlight || pilotFlight || mistFlight || rainFlight || bumpFlight) return 'busy';
         var st = story();
@@ -7761,12 +8388,19 @@
             steps.push({ label: '备幕本', sec: 'act.board', done: acts > 0 });
             steps.push({ label: '开演', sec: 'act.run', done: false });
         } else if (page === 'mist') {
-            // 这一页的主路是剧情雨；崎岖和迷雾森林是可选的，不催。三样里任一样跑起来，引路条退场
-            var mb = st.mist_book, rb = st.rain_book, bb = st.bump_book;
-            if ((isObject(mb) && mb.on) || (isObject(rb) && rb.on) || (isObject(bb) && bb.on)) return null;
+            // 山雨页：主路是剧情雨；崎岖是可选的，不催。雨或坎任一样跑起来，引路条退场
+            var rb = st.rain_book, bb = st.bump_book;
+            if ((isObject(rb) && rb.on) || (isObject(bb) && bb.on)) return null;
             steps.push({ label: '接连接', sec: 'mist.conn', done: !!trim(s.mist_api.url) });
             steps.push({ label: '挑口味', sec: 'mist.rain', done: !!(isObject(rb) && (rainPicks(rb).length || trim(rb.taste))) });
             steps.push({ label: '开雨', sec: 'mist.rain', done: false });
+        } else if (page === 'dome') {
+            // 萤火之罩：底稿可以不写（God 按角色卡布局），所以只要写了或勾了探案就算过
+            var mb = st.mist_book;
+            if (isObject(mb) && mb.on) return null;
+            steps.push({ label: '接连接', sec: 'dome.conn', done: !!trim(s.dome_api.url) });
+            steps.push({ label: '写底稿', sec: 'dome.premise', done: !!(isObject(mb) && (trim(mb.premise) || mb.case_on)) });
+            steps.push({ label: '入罩', sec: 'dome.run', done: false });
         } else return null;
         var cur = -1, i;
         for (i = 0; i < steps.length; i++) if (!steps[i].done) { cur = i; break; }
@@ -7988,7 +8622,7 @@
         if (board.veil && compileState.running) { toast('正在编译，等它写完再导入第一幕', 'warning'); return false; }
         if (board.acts.length && ab.locked) { toast('已开演，先收起才能导入幕本', 'warning'); return false; }
         if (board.steps.length && sb.on) { toast('步骤正在推进，先「停」才能导入', 'warning'); return false; }
-        if (board.mist && mb && mb.on) { toast('人还在林中，先散雾才能导入世界底稿', 'warning'); return false; }
+        if (board.mist && mb && mb.on) { toast('罩还开着，先收罩才能导入世界底稿', 'warning'); return false; }
 
         var blocked = 0, i, a, s, what = [];
         // 第一幕先进：后面的「不准」和步骤要拿新秘密来查
@@ -8067,7 +8701,7 @@
         if (board.mist && mb) {
             mb.premise = board.mist.premise.slice(0, 60000);
             mb.interval = board.mist.interval;
-            mistLog('导入世界底稿。足迹不动；点「入林」God 按新底稿发第一处。');
+            mistLog('导入世界底稿。足迹不动；点「入罩」God 按新底稿布第一处。');
             what.push('世界底稿');
         }
         var rb = board.rain ? rainBook() : null;
@@ -8179,6 +8813,7 @@
         try {
             var mb = st.mist_book;
             if (isObject(mb) && mb.on && currentScene(mb)) mistInjectScene(currentScene(mb));
+            if (isObject(mb) && mb.on && mb.event) domeInjectEvent();
         } catch (e) { }
         try { if (isObject(st.rain_book) && st.rain_book.on && st.rain_book.active) rainInjectActive(); } catch (e) { }
         try { if (isObject(st.bump_book) && st.bump_book.on && st.bump_book.active) bumpInjectActive(); } catch (e) { }
@@ -8191,13 +8826,14 @@
      * 读不到（老酒馆没暴露）才退回我们自己每次写入时记的那份。
      * 顺序按离演员下一句回复的远近排：越靠上越近。 */
     var ONAIR_CHANNELS = [
-        [INJECT_KEY_BUMP, '崎岖', '第三幕 · 贴耳'],
-        [INJECT_KEY_RAIN, '剧情雨', '第三幕 · 贴耳'],
+        [INJECT_KEY_DOME, '罩内这一手', '萤火之罩 · 贴耳'],
+        [INJECT_KEY_BUMP, '崎岖', '山雨 · 贴耳'],
+        [INJECT_KEY_RAIN, '剧情雨', '山雨 · 贴耳'],
         [INJECT_KEY_STEP, '剧情步骤', '第二幕 · 贴耳'],
         [INJECT_KEY, '线索', '第一幕'],
         [INJECT_KEY_BRIEF, '随身须知', '手动 · 一次性'],
         [INJECT_KEY_ACT, '幕本', '第二幕 · 常驻'],
-        [INJECT_KEY_MIST, '此刻所在', '第三幕 · 常驻']
+        [INJECT_KEY_MIST, '此刻所在', '萤火之罩 · 常驻']
     ];
     var onAirMemo = {};
     var onAirTimer = null;
@@ -8288,14 +8924,15 @@
         });
     }
 
-    var USAGE_ORDER = ['编译 / 习性单', '调度员', 'God（帷幕）', '切星 / 想步骤', '领航员', 'God（雾林）', 'God（剧情雨）', 'God（崎岖）'];
+    var USAGE_ORDER = ['编译 / 习性单', '调度员', 'God（帷幕）', '切星 / 想步骤', '领航员', 'God（剧情雨）', 'God（崎岖）', 'God（山雨）', 'God（萤火之罩）', 'God（雾林）'];
 
     /* 账上的角色名按「走的是哪条连接」定，不按调用处随手传的标签——
      * 同一条连接上的活（比如切星和它的连通性测试）记在同一行。 */
     function usageRole(profileKey, label) {
         if (profileKey === 'act_api') return '切星 / 想步骤';
         if (profileKey === 'api3') return '领航员';
-        if (profileKey === 'mist_api') return label === '雨' ? 'God（剧情雨）' : (label === '坎' ? 'God（崎岖）' : 'God（雾林）');
+        if (profileKey === 'dome_api') return 'God（萤火之罩）';
+        if (profileKey === 'mist_api') return label === '雨' ? 'God（剧情雨）' : (label === '坎' ? 'God（崎岖）' : 'God（山雨）');
         if (profileKey === 'api2') return label === 'God' ? 'God（帷幕）' : '调度员';
         return '编译 / 习性单';
     }
@@ -8630,7 +9267,7 @@
             try { onUserMessage(); } catch (e) { log('✗ 运行异常：' + (e && e.message)); }
             try { actOnUserMessage(); } catch (e) { log('✗ 星灯异常：' + (e && e.message)); }
             try { stepOnUserMessage(); } catch (e) { log('✗ 步骤异常：' + (e && e.message)); }
-            try { mistOnUserMessage(); } catch (e) { log('✗ 雾林异常：' + (e && e.message)); }
+            try { mistOnUserMessage(); } catch (e) { log('✗ 萤火之罩异常：' + (e && e.message)); }
             try { rainOnUserMessage(); } catch (e) { log('✗ 剧情雨异常：' + (e && e.message)); }
             try { bumpOnUserMessage(); } catch (e) { log('✗ 崎岖异常：' + (e && e.message)); }   // 排在雨后面：雨这一轮要落，坎让路
         });
@@ -8639,7 +9276,7 @@
             try { onAiMessage(); } catch (e) { log('✗ 运行异常：' + (e && e.message)); }
             try { actOnAiMessage(); } catch (e) { log('✗ 星灯异常：' + (e && e.message)); }
             try { stepOnAiMessage(); } catch (e) { log('✗ 步骤异常：' + (e && e.message)); }
-            try { mistOnAiMessage(); } catch (e) { log('✗ 雾林异常：' + (e && e.message)); }
+            try { mistOnAiMessage(); } catch (e) { log('✗ 萤火之罩异常：' + (e && e.message)); }
             try { rainOnAiMessage(); } catch (e) { log('✗ 剧情雨异常：' + (e && e.message)); }
             try { bumpOnAiMessage(); } catch (e) { log('✗ 崎岖异常：' + (e && e.message)); }   // 排在雨后面：雨已经起飞，坎这一眼就不看
             try { rememberChatLen(); } catch (e) { }

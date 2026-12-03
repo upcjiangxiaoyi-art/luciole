@@ -323,7 +323,7 @@
    ============================================================ */
 #lcl2_panel .lcl2-mode-row {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr 1fr;   /* v3.17 四页：萤火之罩分出来了 */
     gap: 8px;
     flex: 0 0 auto;
     margin: 0;
@@ -2106,3 +2106,19 @@ body.reduced-motion .lcl2-firefly { animation: none !important; }
     -webkit-tap-highlight-color: transparent;
 }
 #lcl2_panel #lcl2_rain_depot { margin-bottom: 10px; }
+
+
+/* ---- v3.17 四枚页签 ----
+ * 三枚的时候每枚放得下「大号数字 + 两行字」；四枚在手机上放不下了。
+ * 窄屏把数字收掉、字居中，页名和副标题各占一行；宽屏照旧。 */
+@media (max-width: 560px) {
+    #lcl2_panel .lcl2-mode-row { gap: 6px; padding-left: 10px; padding-right: 10px; }
+    #lcl2_panel .lcl2-mode {
+        grid-template-columns: 1fr;
+        padding: 5px 4px 6px;
+        text-align: center;
+    }
+    #lcl2_panel .lcl2-mode .lcl2-mode-no { display: none; }
+    #lcl2_panel .lcl2-mode .lcl2-b { font-size: 12.5px; }
+    #lcl2_panel .lcl2-mode .lcl2-sm { font-size: 10.5px; }
+}

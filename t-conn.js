@@ -37,6 +37,16 @@ store = { luciole_v2: { api: { url: 'https://a', key: 'k1', model: 'strong' }, u
 s = settings();
 eq([s.mist_api.url, s.mist_api.model], ['https://b', 'cheap'], 'God 连接抄自当时生效的调度员连接');
 eq(s.act_api.use_tavern, true, '切星沿用「酒馆当前连接」勾选');
+eq([s.dome_api.url, s.dome_api.key, s.dome_api.model], ['https://b', 'k2', 'cheap'], 'v3.17 萤火之罩分页：它的连接抄自当时的山雨（旧迷雾森林）连接，装完照旧能开');
+
+// v3.17：已经用过迷雾森林的人升上来——罩的连接抄 mist_api 此刻的样子；之后两页各改各的
+store = { luciole_v2: { api: { url: 'https://a', key: 'k', model: 'm' }, act_api: { url: '', key: '', model: '' }, api3: { url: '', key: '', model: '' }, mist_api: { url: 'https://god', key: 'kg', model: 'strong' } } };
+s = settings();
+eq([s.dome_api.url, s.dome_api.model], ['https://god', 'strong'], '老用户升级：罩的连接 = 原来发环境用的那条');
+s.mist_api.model = 'rain-model';
+eq([settings().dome_api.model, resolveProfile('dome_api', 'God').model, resolveProfile('mist_api', 'God').model], ['strong', 'strong', 'rain-model'], '之后改山雨的连接，不影响萤火之罩');
+store = {};
+eq(settings().dome_api.url, '', '全新账本：罩的连接也是空的');
 
 // 跨页不借
 store = { luciole_v2: { api: { url: 'https://a', key: 'k', model: 'm' }, act_api: { url: '', key: '', model: '' }, api3: { url: '', key: '', model: '' }, mist_api: { url: '', key: '', model: '' } } };
@@ -44,7 +54,9 @@ s = settings();
 var threw = null; try { resolveProfile('api3', '领航员'); } catch (e) { threw = e.message; }
 eq(/领航员连接未配置/.test(threw) && /本页/.test(threw), true, '第二幕两项都空 → 报本页，不借帷幕沙漏的: ' + threw);
 threw = null; try { resolveProfile('mist_api', 'God'); } catch (e) { threw = e.message; }
-eq(/God连接未配置/.test(threw), true, '雾林 God 空 → 报错，不借别页');
+eq(/God连接未配置/.test(threw), true, '山雨 God 空 → 报错，不借别页');
+threw = null; try { resolveProfile('dome_api', 'God'); } catch (e) { threw = e.message; }
+eq(/God连接未配置/.test(threw), true, '萤火之罩 God 空 → 报错，不借别页（连山雨的也不借）');
 eq(resolveProfile('api2', '小萤火').model, 'm', '帷幕沙漏页内：调度员空 → 回退编译连接');
 
 console.log(fails ? ('\n' + fails + ' FAILED') : '\nALL PASS');

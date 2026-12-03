@@ -28,7 +28,7 @@ var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMa
   'rainPresets', 'findRainPreset', 'rainPicks', 'rainPickNames', 'rainPresetNameTaken', 'addRainPreset', 'removeRainPreset',
   'blankRainBook', 'rainEvery', 'rainDropText', 'rainLeak', 'rainInjectActive', 'rainGatherMaterials', 'rainReadLine', 'rainUserPrompt',
   'looseRainFields', 'parseRainDrop', 'retireDrop', 'stageDrop', 'askRainGod', 'rainStart', 'rainNow', 'rainSkip', 'rainStop', 'rainReset',
-  'rainOnUserMessage', 'rainOnAiMessage', 'rainOnChatChanged', 'currentScene'];
+  'rainOnUserMessage', 'rainOnAiMessage', 'rainOnChatChanged', 'domeOn'];
 var code = ['RAIN_DEFAULT_EVERY', 'RAIN_TEXT_MAX', 'RAIN_KEEP', 'RAIN_TONES', 'RAIN_LIMITS', 'RAIN_TRAILER', 'RAIN_PRESET_MAX', 'RAIN_PRESET_NAME_MAX', 'RAIN_PRESET_TEXT_MAX'].map(grabVar).join('\n') + '\n' + fns.map(grab).join('\n');
 
 var logs = [], toasts = [], injected = '', apiCalls = [], apiReply, chatTok = 'A', on = true, secret = '';
@@ -177,9 +177,10 @@ eq(rainUserPrompt(book, mat, 'now').indexOf('撞破') < 0, true, '台上那场�
 fresh();
 up = rainUserPrompt(book, mat, 'now');
 eq([up.indexOf('那就写你自己最想玩的') > 0, up.indexOf('【下过的雨') < 0, up.indexOf('玩家点了「现在下一场」') > 0], [true, true, true], '没写口味：让 God 写自己想玩的；没下过雨就没有那一栏');
+// v3.17：雨不再读萤火之罩的东西——罩开着时雨根本不出手，两边不掺合
 mat.scene = { name: '夜班医院', env: 'e', cast: 'c', rules: 'r', exit: '找到出口' }; mat.premise = '无限流';
 up = rainUserPrompt(book, mat, 'plan');
-eq([up.indexOf('【世界底稿（玩家写给你的）】\n无限流') > 0, up.indexOf('地方：夜班医院') > 0, up.indexOf('雨不要替他们达成它）：找到出口') > 0], [true, true, true], '人在林中：底稿和环境卡也给它，出口条件只给它看');
+eq([up.indexOf('无限流') < 0, up.indexOf('夜班医院') < 0, up.indexOf('找到出口') < 0], [true, true, true], '就算料里混进了罩的底稿和环境卡，雨的请求里也不带');
 eq(/⚠/.test(rainReadLine({ card: 'x', persona: '', world: '', stats: { tagged: 3, untagged: 2, dropped: 0, recent: 4, hidden: 5, cap: 0 }, cut: [] })), false, '读料汇报：没裁就不报警');
 eq(/⚠ 没有摘要块的楼每层只读了前 300 字；最旧的 2 层装不下；世界书超过上限被截断/.test(rainReadLine({ card: 'x', persona: '', world: '', stats: { tagged: 3, untagged: 9, dropped: 2, recent: 4, cap: 300 }, cut: ['世界书'] })), true, '读料汇报：裁了哪里照实说');
 
@@ -395,6 +396,32 @@ run().then(function () {
   return rainFlight;
 }).then(function () {
   eq([book.on, book.active, /✗ God 没下成这一场：God连接未配置/.test(logs[logs.length - 1]), toasts.length], [true, null, true, 1], '第一场没下成：雨还开着，报错给人看');
+
+  // v3.17 萤火之罩开着：雨歇着，进度原地不动
+  fresh(); tavern.chat = [floor(true, '你好')];
+  apiReply = drop('罩前的一场');
+  rainStart();
+  return rainFlight;
+}).then(function () {
+  eq(injected.indexOf('罩前的一场') > 0, true, '（先让雨下着，台上有一场）');
+  storyObj.mist_book = { on: true };
+  rainInjectActive();
+  eq(injected, '', '罩一开：耳边那一场撤下');
+  var snap = JSON.stringify([book.s_round, book.active.name, book.used, book.drops.length]);
+  var n = apiCalls.length;
+  round(); round(); round(); round();
+  eq([JSON.stringify([book.s_round, book.active.name, book.used, book.drops.length]), apiCalls.length, injected], [snap, n, ''], '罩开着走了四轮：雨不数轮、不退场、不问 God、不贴');
+  toasts = [];
+  rainNow();
+  eq([apiCalls.length, /萤火之罩开着/.test(toasts[0])], [n, true], '罩开着点「现在下一场」：拦下，说明原因');
+  book.on = false; rainStart(); book.on = true;
+  eq(apiCalls.length, n, '罩开着点「开雨」：同样拦下');
+  storyObj.mist_book.on = false;
+  rainInjectActive();
+  eq(injected.indexOf('罩前的一场') > 0, true, '收罩：那一场原样贴回来');
+  round();
+  eq([book.s_round, book.used], [1, true], '收罩后从原地接着走');
+  delete storyObj.mist_book;
 
   // 清空雨迹
   book.drops = [{ name: 'x', text: 'y' }]; book.taste = '留着'; book.tones = ['搞笑']; book.every = 2;

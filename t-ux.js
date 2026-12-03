@@ -55,7 +55,7 @@ function renderUsageSoon() {}
 var ACT_MAX = 12, ACT_FIELD_MAX = 600, STEP_MAX = 20, STEP_FIELD_MAX = 400;
 var BOARD_TAG = 'luciole-storyboard';
 var ALERT_TTL_MS = 15 * 60 * 1000;
-var alerts = { veil: null, act: null, mist: null };
+var alerts = { veil: null, act: null, mist: null, dome: null };
 var compileState = { running: false }, habitsState = { running: false }, splitState = { running: false }, stepSplitState = { running: false };
 var planFlight = null, pilotFlight = null, mistFlight = null, rainFlight = null, bumpFlight = null;
 var on = true, secret = '', ab, sb, st, logs = [], toasts = [], renders = 0;
@@ -80,7 +80,7 @@ function freshStory() {
 function freshSettings() {
   return { use_tavern: false, api: { url: '', key: '', model: '', timeout_s: 240, max_tokens: 4000 },
     act_api: { url: '', key: '', model: '', timeout_s: 240, max_tokens: 4000, use_tavern: false },
-    mist_api: { url: '', key: '', model: '' } };
+    mist_api: { url: '', key: '', model: '' }, dome_api: { url: '', key: '', model: '' } };
 }
 function shape(steps) { return steps && steps.map(function (x) { return x.label + (x.done ? '✓' : '') + (x.cur ? '←' : ''); }).join(' '); }
 
@@ -125,10 +125,21 @@ eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味✓ 开雨←', '只
 st.rain_book.on = true;
 eq(guideSteps('mist', st, s), null, '开雨之后退场');
 st.rain_book.on = false; st.mist_book.on = true;
-eq(guideSteps('mist', st, s), null, '只入了林没开雨：也退场');
+eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味✓ 开雨←', 'v3.17 萤火之罩开着不算山雨页跑起来了：两页各管各的引路条');
 st.mist_book.on = false; st.bump_book = { on: true };
 eq(guideSteps('mist', st, s), null, '只上了山路没开雨：也退场');
 delete st.bump_book;
+// v3.17 第四页 · 萤火之罩
+st = freshStory(); s = freshSettings();
+eq(shape(guideSteps('dome', st, s)), '接连接← 写底稿 入罩', '萤火之罩：从接连接开始');
+s.dome_api.url = 'https://g'; s.mist_api.url = '';
+eq(shape(guideSteps('dome', st, s)), '接连接✓ 写底稿← 入罩', '看的是这一页自己的连接，不是山雨的');
+st.mist_book = { on: false, premise: '', case_on: true };
+eq(shape(guideSteps('dome', st, s)), '接连接✓ 写底稿✓ 入罩←', '没写底稿但勾了藏案子：也算过（God 照角色卡编）');
+st.mist_book = { on: false, premise: '无限流', case_on: false };
+eq(shape(guideSteps('dome', st, s)), '接连接✓ 写底稿✓ 入罩←', '写了底稿：轮到入罩');
+st.mist_book.on = true;
+eq(guideSteps('dome', st, s), null, '入罩之后退场');
 eq(guideSteps('nope', st, s), null, '不认识的页不出');
 
 // 2. 撤销放回
@@ -312,7 +323,7 @@ now += ALERT_TTL_MS + 1; eq([liveAlert('act'), alerts.act], [null, null], '过�
 
 // 7. 浮标状态
 function calm() {
-  on = true; alerts = { veil: null, act: null, mist: null };
+  on = true; alerts = { veil: null, act: null, mist: null, dome: null };
   compileState.running = habitsState.running = splitState.running = stepSplitState.running = false;
   planFlight = pilotFlight = mistFlight = rainFlight = bumpFlight = null; st = freshStory();
 }
@@ -322,7 +333,8 @@ calm(); st.status = 'lit'; eq(floaterState(), 'lit', '线索点亮：灯亮');
 calm(); st.act_book = { locked: true, finished: false }; eq(floaterState(), 'lit', '幕本开演：灯亮');
 st.act_book.finished = true; eq(floaterState(), 'idle', '幕本走完：灯灭');
 calm(); st.step_book = { on: true }; eq(floaterState(), 'lit', '步骤推进：灯亮');
-calm(); st.mist_book = { on: true }; eq(floaterState(), 'lit', '人在林中：灯亮');
+calm(); st.mist_book = { on: true }; eq(floaterState(), 'lit', '罩开着：灯亮');
+calm(); noteAlert('dome', '✗ God 这一步没走成'); eq(floaterState(), 'alert', '萤火之罩那一页的报错也上浮标');
 calm(); st.rain_book = { on: true }; eq(floaterState(), 'lit', '雨在下：灯亮');
 calm(); rainFlight = {}; eq(floaterState(), 'busy', 'God 在写雨也算干活');
 calm(); st.bump_book = { on: true }; eq(floaterState(), 'lit', '在山路上：灯亮');
@@ -381,8 +393,8 @@ eq(isContinueWish(stepContinueWish({ wish: '【续】上一句', steps: [] })) &
 eq([isContinueWish('男女主去登山'), isContinueWish(''), isContinueWish(null)], [false, false, false], '普通愿望不被认成续写');
 
 // 11. 记账
-eq([usageRole('api', ''), usageRole(undefined, ''), usageRole('act_api', '切星'), usageRole('api2', '小萤火'), usageRole('api2', 'God'), usageRole('api3', '领航员'), usageRole('mist_api', 'God')],
-  ['编译 / 习性单', '编译 / 习性单', '切星 / 想步骤', '调度员', 'God（帷幕）', '领航员', 'God（雾林）'], '角色名按走哪条连接定：同一条连接上的活记在同一行');
+eq([usageRole('api', ''), usageRole(undefined, ''), usageRole('act_api', '切星'), usageRole('api2', '小萤火'), usageRole('api2', 'God'), usageRole('api3', '领航员'), usageRole('mist_api', '雨'), usageRole('mist_api', '坎'), usageRole('dome_api', 'God')],
+  ['编译 / 习性单', '编译 / 习性单', '切星 / 想步骤', '调度员', 'God（帷幕）', '领航员', 'God（剧情雨）', 'God（崎岖）', 'God（萤火之罩）'], '角色名按走哪条连接定：同一条连接上的活记在同一行');
 eq([kchars(0), kchars(999), kchars(1000), kchars(12345)], ['0 字', '999 字', '1 千字', '12.3 千字'], '字数的读法');
 st = freshStory(); chatTok = 'A';
 eq(usageRows(st), [], '没调过：空');

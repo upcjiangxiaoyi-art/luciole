@@ -23,7 +23,7 @@ function grabVar(name) {
 var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMacro', 'recoverJsonObject', 'assertNotUpstreamRefusal', 'forbidLeakCheck',
   'blankBumpBook', 'bumpEvery', 'bumpText', 'bumpLeak', 'bumpInjectActive', 'rainTakesNextRound', 'bumpUserPrompt', 'parseBumpVerdict',
   'retireBump', 'stageBump', 'askBumpGod', 'bumpStart', 'bumpNow', 'bumpSkip', 'bumpStop', 'bumpReset',
-  'bumpOnUserMessage', 'bumpOnAiMessage', 'bumpOnChatChanged'];
+  'bumpOnUserMessage', 'bumpOnAiMessage', 'bumpOnChatChanged', 'domeOn'];
 var code = ['BUMP_DEFAULT_EVERY', 'BUMP_TEXT_MAX', 'BUMP_KEEP', 'BUMP_LEVELS', 'BUMP_TRAILER'].map(grabVar).join('\n') + '\n' + fns.map(grab).join('\n');
 
 var logs = [], toasts = [], injected = '', apiCalls = [], apiReply, chatTok = 'A', on = true, secret = '';
@@ -96,8 +96,9 @@ eq([up.indexOf('够，就 PASS') > 0, bumpUserPrompt(book, mat, 'force').indexOf
 eq(up.indexOf('【角色卡') < up.indexOf('【崎岖度】') && up.indexOf('【崎岖度】') < up.indexOf('【此刻的现场'), true, '稳定的大块排前面、变的排后面：方便上游缓存');
 book.active.used = false; book.used = false;
 eq(bumpUserPrompt(book, mat, 'plan').indexOf('他不肯签字') < 0, true, '还没立起来的那道不算立过');
-mat.scene = { name: '夜班医院', env: 'e', cast: 'c', rules: 'r', exit: '找到出口' };
-eq(bumpUserPrompt(book, mat, 'plan').indexOf('坎可以立在它前面，不要替他们达成它）：找到出口') > 0, true, '人在林中：出口条件只给它看');
+// v3.17：坎不再读萤火之罩的东西——罩开着时坎根本不出手
+mat.scene = { name: '夜班医院', env: 'e', cast: 'c', rules: 'r', exit: '找到出口' }; mat.premise = '无限流';
+eq([bumpUserPrompt(book, mat, 'plan').indexOf('夜班医院') < 0, bumpUserPrompt(book, mat, 'plan').indexOf('无限流') < 0], [true, true], '就算料里混进了罩的底稿和环境卡，坎的请求里也不带');
 
 // ---------- 4. 流程 ----------
 fresh();
@@ -262,6 +263,26 @@ bumpFlight.then(function () {
   return bumpFlight;
 }).then(function () {
   eq(apiCalls.length, 2, '下次到点接着看');
+
+  // v3.17 萤火之罩开着：坎歇着
+  fresh(); book.level = 'steep'; apiReply = bump('罩前的一道'); bumpStart();
+  return bumpFlight;
+}).then(function () {
+  eq(injected.indexOf('罩前的一道') > 0, true, '（先上路，立着一道）');
+  storyObj.mist_book = { on: true };
+  bumpInjectActive();
+  eq(injected, '', '罩一开：耳边那一道撤下');
+  var snap = JSON.stringify([book.s_round, book.active.name, book.used, book.bumps.length]);
+  var n = apiCalls.length;
+  round(); round(); round();
+  eq([JSON.stringify([book.s_round, book.active.name, book.used, book.bumps.length]), apiCalls.length], [snap, n], '罩开着走了三轮：坎不数轮、不退场、God 不看');
+  toasts = [];
+  bumpNow();
+  eq([apiCalls.length, /萤火之罩开着/.test(toasts[0])], [n, true], '罩开着点「现在来一道」：拦下，说明原因');
+  storyObj.mist_book.on = false;
+  bumpInjectActive();
+  eq(injected.indexOf('罩前的一道') > 0, true, '收罩：那一道原样贴回来');
+  delete storyObj.mist_book;
 
   book.bumps = [{ name: 'x', text: 'y' }]; book.note = '留着'; book.level = 'gentle'; book.every = 4;
   var ep = book.epoch;
