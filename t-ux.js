@@ -125,7 +125,7 @@ eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味✓ 开雨←', '只
 st.rain_book.on = true;
 eq(guideSteps('mist', st, s), null, '开雨之后退场');
 st.rain_book.on = false; st.mist_book.on = true;
-eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味✓ 开雨←', 'v3.17 萤火之罩开着不算山雨页跑起来了：两页各管各的引路条');
+eq(shape(guideSteps('mist', st, s)), '接连接✓ 挑口味✓ 开雨←', 'v3.17 萤火之罩开着不算迷雾山雨页跑起来了：两页各管各的引路条');
 st.mist_book.on = false; st.bump_book = { on: true };
 eq(guideSteps('mist', st, s), null, '只上了山路没开雨：也退场');
 delete st.bump_book;
@@ -133,7 +133,7 @@ delete st.bump_book;
 st = freshStory(); s = freshSettings();
 eq(shape(guideSteps('dome', st, s)), '接连接← 写底稿 入罩', '萤火之罩：从接连接开始');
 s.dome_api.url = 'https://g'; s.mist_api.url = '';
-eq(shape(guideSteps('dome', st, s)), '接连接✓ 写底稿← 入罩', '看的是这一页自己的连接，不是山雨的');
+eq(shape(guideSteps('dome', st, s)), '接连接✓ 写底稿← 入罩', '看的是这一页自己的连接，不是迷雾山雨的');
 st.mist_book = { on: false, premise: '', case_on: true };
 eq(shape(guideSteps('dome', st, s)), '接连接✓ 写底稿✓ 入罩←', '没写底稿但勾了藏案子：也算过（God 照角色卡编）');
 st.mist_book = { on: false, premise: '无限流', case_on: false };

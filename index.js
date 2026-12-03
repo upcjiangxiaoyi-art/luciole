@@ -28,7 +28,7 @@
 
     /* 面板上显示的版本号。改版本时这里和 manifest.json 一起改——
      * 界面上看得见版本，才能一眼确认新文件到底装上没有。 */
-    var VERSION = '3.17.0';
+    var VERSION = '3.17.1';
 
     var EXT_NAME = 'luciole_v2';
     var INJECT_KEY = 'luciole_v2_clue';
@@ -177,13 +177,13 @@
             batch_size: DEFAULT_BATCH,
             show_floater: true,    // 萤火虫浮标（可停进避风塘）
             theme: 'night',        // night = 夜·墨夜 / day = 昼·原稿纸
-            page: 'veil',          // 当前停在哪一页：veil 帷幕沙漏 | act 星星点灯 | mist 山雨（雨与坎）| dome 萤火之罩
+            page: 'veil',          // 当前停在哪一页：veil 帷幕沙漏 | act 星星点灯 | mist 迷雾山雨（雨与坎）| dome 萤火之罩
             api2: { url: '', key: '', model: '' },   // 帷幕沙漏 · 调度员 / God（留空复用本页编译连接）
             /* 三幕各自的连接，互不干涉：一页配好一页就能独立走。
              * 页内允许「留空复用本页主连接」，跨页不复用。 */
             act_api: { url: '', key: '', model: '', timeout_s: 240, max_tokens: 4000, temperature: 0.8, use_tavern: false },   // 星星点灯 · 切星
             api3: { url: '', key: '', model: '' },   // 星星点灯 · 领航员（留空复用本页切星连接）
-            mist_api: { url: '', key: '', model: '' },   // 山雨 · God（剧情雨 / 崎岖）。键名是迷雾森林时代的，不改
+            mist_api: { url: '', key: '', model: '' },   // 迷雾山雨 · God（剧情雨 / 崎岖）。键名是迷雾森林时代的，不改
             dome_api: { url: '', key: '', model: '' },   // 萤火之罩 · God（v3.17 分页时从 mist_api 抄一份过来，之后各改各的）
             /* 剧情雨 · God 怎么读「故事到现在」（v3.13）：
              * 未隐藏的楼层里若有这些标签块，就只读块内的摘要；没有的楼读正文。 */
@@ -423,7 +423,7 @@
         renderLogSoon();
     }
 
-    /* 山雨页（剧情雨 + 崎岖）的日志。v3.17 之前它们记在迷雾森林的账本里；
+    /* 迷雾山雨页（剧情雨 + 崎岖）的日志。v3.17 之前它们记在迷雾森林的账本里；
      * 萤火之罩分页之后各记各的，罩内日志里不再混着雨和坎。 */
     function skyLog(msg) {
         var st = story();
@@ -1465,11 +1465,11 @@
           vars: '（无）',
           owned: '「先【分析】再【步骤】、步数严格等于指定数」的格式由代码追加；贴耳注入的措辞（含「只给了事件，反应由你演」）写死在代码里。',
           rows: 9 },
-        { key: 'rain',      title: '剧情雨 God 提示词（山雨 · 往故事里投事件）',
+        { key: 'rain',      title: '剧情雨 God 提示词（迷雾山雨 · 往故事里投事件）',
           vars: '（无）',
-          owned: '（山雨页）输出 {name,tone,text,seed} 的格式由代码追加；落到演员耳边的那段话（含「不要淡化、不要当场化解」「只给了事件，反应由你演」）写死在代码里。',
+          owned: '（迷雾山雨页）输出 {name,tone,text,seed} 的格式由代码追加；落到演员耳边的那段话（含「不要淡化、不要当场化解」「只给了事件，反应由你演」）写死在代码里。',
           rows: 10 },
-        { key: 'bump',      title: '崎岖 God 提示词（山雨 · 太顺了就立一道坎）',
+        { key: 'bump',      title: '崎岖 God 提示词（迷雾山雨 · 太顺了就立一道坎）',
           vars: '（无）',
           owned: '「PASS 或 {why,name,text,price}」的裁决格式由代码追加；崎岖度三档的说明、落到演员耳边的那段话（含「不许一句话解决、不许恰好早有准备」）写死在代码里。',
           rows: 10 },
@@ -2560,7 +2560,7 @@
      * 仍然只认本页的 God 连接，不跨页借。 */
     function callGodApi(label, systemPrompt, userPrompt, opts) {
         opts = opts || {};
-        var profileKey = opts.profile || 'mist_api';   // 山雨页的雨和坎走 mist_api；萤火之罩走自己的 dome_api
+        var profileKey = opts.profile || 'mist_api';   // 迷雾山雨页的雨和坎走 mist_api；萤火之罩走自己的 dome_api
         var prof;
         try { prof = resolveProfile(profileKey, 'God'); }
         catch (e) { return Promise.reject(e); }
@@ -3291,7 +3291,7 @@
     /* 三页连接各管各的（v3.8.1），代价是同一套地址密钥要填三遍。
      * 这一排是「抄」不是「借」：点一下把那一页此刻的地址 / 密钥 / 模型原样抄过来，
      * 抄完两页各改各的，谁也不跟着谁变——分家的规矩不破。 */
-    var CONN_PAGES = [['api', '帷幕沙漏'], ['act_api', '星星点灯'], ['mist_api', '山雨'], ['dome_api', '萤火之罩']];
+    var CONN_PAGES = [['api', '帷幕沙漏'], ['act_api', '星星点灯'], ['mist_api', '迷雾山雨'], ['dome_api', '萤火之罩']];
     function connPageName(prof) {
         for (var i = 0; i < CONN_PAGES.length; i++) if (CONN_PAGES[i][0] === prof) return CONN_PAGES[i][1];
         return prof;
@@ -3353,7 +3353,7 @@
         '  <div class="lcl2-mode-row">' +
         '    <button class="lcl2-mode lcl2-mode-on" type="button" data-page="veil" title="第一幕 · 藏信息"><span class="lcl2-mode-no">01</span><span class="lcl2-b">帷幕沙漏</span><span class="lcl2-sm">藏信息</span></button>' +
         '    <button class="lcl2-mode" type="button" data-page="act" title="第二幕 · 分镜成长"><span class="lcl2-mode-no">02</span><span class="lcl2-b">星星点灯</span><span class="lcl2-sm">分镜成长</span></button>' +
-        '    <button class="lcl2-mode" type="button" data-page="mist" title="山雨 · 剧情雨与崎岖：往你的戏里投东西"><span class="lcl2-mode-no">03</span><span class="lcl2-b">山雨</span><span class="lcl2-sm">雨 · 坎</span></button>' +
+        '    <button class="lcl2-mode" type="button" data-page="mist" title="迷雾山雨 · 剧情雨与崎岖：往你的戏里投东西"><span class="lcl2-mode-no">03</span><span class="lcl2-b">迷雾山雨</span><span class="lcl2-sm">雨 · 坎</span></button>' +
         '    <button class="lcl2-mode" type="button" data-page="dome" title="萤火之罩 · 走进 God 的领域：无限流 / 剧本杀 / 穿越 / 探案"><span class="lcl2-mode-no">04</span><span class="lcl2-b">萤火之罩</span><span class="lcl2-sm">棋局</span></button>' +
         '  </div>' +
         '  <div class="lcl2-body">' +
@@ -3716,7 +3716,7 @@
         '          <div class="lcl2-dim lcl2-help">这一页自己的连接，与其余三页互不干涉。下雨和加坎是同一位 God、同一条连接。它要读角色卡、人设、世界书全部和一路的摘要，建议强模型、长上下文；地址要支持流式。</div>' +
         connBlockHtml('mist_api', 'God 连接', '下剧情雨 / 加坎', { label: 'God', copy: true }) +
         '        </details>' +
-        '        <details class="lcl2-sec" data-sec="mist.log"><summary><span class="lcl2-no">5</span><span class="lcl2-sum-t">山雨日志<span class="lcl2-sm">雨和坎都记在这里</span></span></summary>' +
+        '        <details class="lcl2-sec" data-sec="mist.log"><summary><span class="lcl2-no">5</span><span class="lcl2-sum-t">迷雾山雨日志<span class="lcl2-sm">雨和坎都记在这里</span></span></summary>' +
         '          <div id="lcl2_mist_log" class="lcl2-log"></div>' +
         '        </details>' +
         '      </div>' +
@@ -3724,7 +3724,7 @@
         '      <div id="lcl2_page_dome" class="lcl2-page" style="display:none">' +
         '        <div id="lcl2_dome_status" class="lcl2-status-text" style="margin:6px 0 10px"></div>' +
         '        <details class="lcl2-sec" data-sec="dome.premise" open><summary><span class="lcl2-no">1</span><span class="lcl2-sum-t">这一局<span class="lcl2-sm">底稿只给 God 看</span></span></summary>' +
-        '          <div class="lcl2-dim lcl2-help">无限流、剧本杀、穿越、快穿、探案——<span class="lcl2-b">这一页是你走进 God 的领域</span>。你和演员都是棋子，本子在 God 手里：它布置环境、放线索、降变故，看着你们走。这里写这一局的规矩：什么类型、一处长什么样、靠什么走出去、想要的调子。不写也行，God 会照角色卡布局。罩开着的时候，山雨页的剧情雨和崎岖自动歇着。</div>' +
+        '          <div class="lcl2-dim lcl2-help">无限流、剧本杀、穿越、快穿、探案——<span class="lcl2-b">这一页是你走进 God 的领域</span>。你和演员都是棋子，本子在 God 手里：它布置环境、放线索、降变故，看着你们走。这里写这一局的规矩：什么类型、一处长什么样、靠什么走出去、想要的调子。不写也行，God 会照角色卡布局。罩开着的时候，迷雾山雨页的剧情雨和崎岖自动歇着。</div>' +
         '          <textarea id="lcl2_mist_premise" class="text_pole" rows="6" placeholder="例：无限流。每个副本是一座规则怪谈式的场所（医院、学校、夜班列车……），进门有一张公开规则表，其中一条是假的。走出去的条件是找到出口并活着离开。副本之间在一个白色候车厅休整。调子：克制，从日常里长出来的怕，不血腥。"></textarea>' +
         '          <label class="checkbox_label"><input id="lcl2_dome_case_on" type="checkbox"><span>这一局藏一桩案子（God 照角色卡自己编、自己藏；你也不知道答案，和 char、NPC 一起查）</span></label>' +
         '          <div class="lcl2-grid"><div><label class="lcl2-label">每几轮 God 看一眼棋局</label><input id="lcl2_mist_interval" class="text_pole" type="number" min="1" max="99"></div></div>' +
@@ -3778,7 +3778,7 @@
         '          <div class="lcl2-dim lcl2-help">勾上要带走的，「复制」把它们打成一段文字放进剪贴板；到另一个聊天的这里粘进来点「导入」。只搬剧本不搬进度——导入后线索从头发、幕本从头演。<span class="lcl2-b">第一幕那一份里有秘密原文</span>，别把它贴到演员看得到的地方。导入的线索、「不准」、步骤照样过本地安检。</div>' +
         '          <label class="checkbox_label"><input id="lcl2_move_veil" type="checkbox" checked><span>第一幕：秘密 · 禁词 · 线索 · 习性单</span></label>' +
         '          <label class="checkbox_label"><input id="lcl2_move_act" type="checkbox" checked><span>第二幕：大纲 · 幕本 · 剧情步骤</span></label>' +
-        '          <label class="checkbox_label"><input id="lcl2_move_mist" type="checkbox" checked><span>山雨与萤火之罩：雨的口味 · 世界底稿</span></label>' +
+        '          <label class="checkbox_label"><input id="lcl2_move_mist" type="checkbox" checked><span>迷雾山雨与萤火之罩：雨的口味 · 世界底稿</span></label>' +
         '          <div class="lcl2-row"><button id="lcl2_board_copy" type="button" class="menu_button lcl2-manual">📋 复制</button></div>' +
         '          <textarea id="lcl2_board_text" class="text_pole" rows="3" placeholder="把在别的聊天里复制的那一整段粘到这里"></textarea>' +
         '          <div class="lcl2-row"><button id="lcl2_board_import" type="button" class="menu_button">📥 导入</button></div>' +
@@ -6160,7 +6160,7 @@
      * 藏起来。你也不知道答案。之后的线索从案卷的证据链里一条条发，最后由你点「揭底」。
      *
      * 分家：自己的账本（mist_book）、两条通道（环境卡 INJECT_KEY_MIST / 这一手 INJECT_KEY_DOME）、
-     * 自己的连接（dome_api）、自己的日志。罩开着的时候，山雨页的剧情雨和崎岖自动歇着——
+     * 自己的连接（dome_api）、自己的日志。罩开着的时候，迷雾山雨页的剧情雨和崎岖自动歇着——
      * 罩里的 God 自己会放事，再叠一层，一回合里演员接不住。
      *
      * 历史原因：这一块在代码里仍叫 mist（旧名），账本键也没改——改了老聊天里的底稿和足迹就找不到了。
@@ -6234,7 +6234,7 @@
         return mb;
     }
 
-    /* 罩开着没有。只读，不建账本——给山雨页的雨和坎问「我该不该歇着」用。 */
+    /* 罩开着没有。只读，不建账本——给迷雾山雨页的雨和坎问「我该不该歇着」用。 */
     function domeOn() {
         var st = story();
         return !!(st && isObject(st.mist_book) && st.mist_book.on);
@@ -6693,7 +6693,7 @@
         return parts.join('\n\n');
     }
 
-    /* 罩一开，山雨页的雨和坎歇着：耳边的撤下，进度原地不动。收罩后各自按账本贴回来。 */
+    /* 罩一开，迷雾山雨页的雨和坎歇着：耳边的撤下，进度原地不动。收罩后各自按账本贴回来。 */
     function domeHushSky(hush) {
         var st = story();
         if (!st) return;
@@ -6888,7 +6888,7 @@
         var $cur = $('#lcl2_mist_current');
         if (!$cur.length) return;
         renderGuide(); syncFloater();
-        // 山雨页（雨与坎）跟着一起画：全局的重画都从这里进；罩一开一收，它们的「歇着」也要跟着变
+        // 迷雾山雨页（雨与坎）跟着一起画：全局的重画都从这里进；罩一开一收，它们的「歇着」也要跟着变
         renderRainPanel(force);
         renderBumpPanel(force);
         var mb = mistBook();
@@ -7181,7 +7181,7 @@
         return null;
     }
 
-    // 雨的日志记进山雨日志
+    // 雨的日志记进迷雾山雨日志
     function rainLog(msg) { skyLog(msg); }
 
     /* ---- 第六条注入通道：剧情雨（depth 0，贴耳） ----
@@ -7568,7 +7568,7 @@
 
     /* ---- 面板 ---- */
 
-    /* 山雨页顶上那一行：雨和坎各自在干什么 */
+    /* 迷雾山雨页顶上那一行：雨和坎各自在干什么 */
     function renderSkyStatus() {
         var st = story();
         if (!st) { $('#lcl2_sky_status').text('请先打开一个聊天'); sayStatus('mist', '请先打开一个聊天', ''); return; }
@@ -7793,7 +7793,7 @@
         return clamp(parseInt(bb.every, 10) || BUMP_DEFAULT_EVERY, 1, 99);
     }
 
-    // 崎岖的日志也记进山雨日志：同一页，同一本
+    // 崎岖的日志也记进迷雾山雨日志：同一页，同一本
     function bumpLog(msg) { skyLog(msg); }
 
     /* ---- 第七条注入通道：崎岖（depth 0，贴耳） ---- */
@@ -8388,7 +8388,7 @@
             steps.push({ label: '备幕本', sec: 'act.board', done: acts > 0 });
             steps.push({ label: '开演', sec: 'act.run', done: false });
         } else if (page === 'mist') {
-            // 山雨页：主路是剧情雨；崎岖是可选的，不催。雨或坎任一样跑起来，引路条退场
+            // 迷雾山雨页：主路是剧情雨；崎岖是可选的，不催。雨或坎任一样跑起来，引路条退场
             var rb = st.rain_book, bb = st.bump_book;
             if ((isObject(rb) && rb.on) || (isObject(bb) && bb.on)) return null;
             steps.push({ label: '接连接', sec: 'mist.conn', done: !!trim(s.mist_api.url) });
@@ -8827,8 +8827,8 @@
      * 顺序按离演员下一句回复的远近排：越靠上越近。 */
     var ONAIR_CHANNELS = [
         [INJECT_KEY_DOME, '罩内这一手', '萤火之罩 · 贴耳'],
-        [INJECT_KEY_BUMP, '崎岖', '山雨 · 贴耳'],
-        [INJECT_KEY_RAIN, '剧情雨', '山雨 · 贴耳'],
+        [INJECT_KEY_BUMP, '崎岖', '迷雾山雨 · 贴耳'],
+        [INJECT_KEY_RAIN, '剧情雨', '迷雾山雨 · 贴耳'],
         [INJECT_KEY_STEP, '剧情步骤', '第二幕 · 贴耳'],
         [INJECT_KEY, '线索', '第一幕'],
         [INJECT_KEY_BRIEF, '随身须知', '手动 · 一次性'],
@@ -8924,7 +8924,7 @@
         });
     }
 
-    var USAGE_ORDER = ['编译 / 习性单', '调度员', 'God（帷幕）', '切星 / 想步骤', '领航员', 'God（剧情雨）', 'God（崎岖）', 'God（山雨）', 'God（萤火之罩）', 'God（雾林）'];
+    var USAGE_ORDER = ['编译 / 习性单', '调度员', 'God（帷幕）', '切星 / 想步骤', '领航员', 'God（剧情雨）', 'God（崎岖）', 'God（迷雾山雨）', 'God（萤火之罩）', 'God（雾林）'];
 
     /* 账上的角色名按「走的是哪条连接」定，不按调用处随手传的标签——
      * 同一条连接上的活（比如切星和它的连通性测试）记在同一行。 */
@@ -8932,7 +8932,7 @@
         if (profileKey === 'act_api') return '切星 / 想步骤';
         if (profileKey === 'api3') return '领航员';
         if (profileKey === 'dome_api') return 'God（萤火之罩）';
-        if (profileKey === 'mist_api') return label === '雨' ? 'God（剧情雨）' : (label === '坎' ? 'God（崎岖）' : 'God（山雨）');
+        if (profileKey === 'mist_api') return label === '雨' ? 'God（剧情雨）' : (label === '坎' ? 'God（崎岖）' : 'God（迷雾山雨）');
         if (profileKey === 'api2') return label === 'God' ? 'God（帷幕）' : '调度员';
         return '编译 / 习性单';
     }

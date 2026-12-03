@@ -60,7 +60,7 @@ function buildPrompt(slot) { return 'sys:' + slot; }
 function powerGate() { return !on; }
 function readFormIntoSettings() {}
 var $ = function () { return { val: function () { return ''; } }; };
-// God 的长回话管道。v3.17 起萤火之罩走自己的连接（dome_api），不再和山雨页的雨、坎共用。
+// God 的长回话管道。v3.17 起萤火之罩走自己的连接（dome_api），不再和迷雾山雨页的雨、坎共用。
 function callGodApi(label, sys, user, opts) {
   apiCalls.push({ label: label, sys: sys, user: user, opts: opts || {} });
   var r = typeof apiReply === 'function' ? apiReply(sys, user) : apiReply;
@@ -176,7 +176,7 @@ function run() {
   apiReply = scene('夜班医院');
   mistEnter();
   eq(book.on, true, '入罩置 on');
-  eq([skyCalls, /剧情雨先歇着/.test(skyLogs[0])], [['rain-clear', 'bump-clear'], true], '罩一开：雨和坎耳边的撤下，在山雨日志里说一声（只点名开着的那个）');
+  eq([skyCalls, /剧情雨先歇着/.test(skyLogs[0])], [['rain-clear', 'bump-clear'], true], '罩一开：雨和坎耳边的撤下，在迷雾山雨日志里说一声（只点名开着的那个）');
   return mistFlight.then(function () {
     eq([book.current_idx, book.scenes.length, apiCalls.length], [0, 1, 1], '入罩布第一处');
     eq([apiCalls[0].opts.profile, apiCalls[0].sys, apiCalls[0].opts.max_tokens >= 1500, apiCalls[0].opts.temperature > 0.5], ['dome_api', 'sys:mist', true, true], '走本页自己的连接（dome_api），token 给够、温度放开');
