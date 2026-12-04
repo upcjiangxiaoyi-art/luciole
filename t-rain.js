@@ -221,8 +221,9 @@ sets.rain_presets = [];
 
 // ---------- 5c. 题材签、感情签、骰子（v3.18） ----------
 fresh(); sets.rain_presets = []; sets.rain_no_builtin = false;
-eq([RAIN_TONES.length, RAIN_TONES.slice(0, 8).join(''), RAIN_TONE_GROUPS.map(function (g) { return g.label + g.names.length; }).join(' ')], [17, '狗血天马行空搞笑修罗场虐心发糖惊悚奇遇', '调子8 题材3 感情6'], '内置签三组共 17 个；原来的八个名字和顺序没动（老聊天里勾着的不失联）');
-eq(['古言', '现言', '玛丽苏', '暗恋', '吃醋', '破镜重圆', '追妻火葬场', '相爱相杀', '救赎'].map(function (n) { return RAIN_TONES.indexOf(n) >= 0 && !!RAIN_TONE_TEXT[n]; }).indexOf(false), -1, '新加的九个都在，而且各带一段说明');
+eq([RAIN_TONES.length, RAIN_TONES.slice(0, 8).join(''), RAIN_TONE_GROUPS.map(function (g) { return g.label + g.names.length; }).join(' ')], [19, '狗血天马行空搞笑修罗场虐心发糖惊悚奇遇', '调子8 题材3 感情8'], '内置签三组共 19 个；原来的八个名字和顺序没动（老聊天里勾着的不失联）');
+eq(['古言', '现言', '玛丽苏', '暗恋', '吃醋', '破镜重圆', '追妻火葬场', '相爱相杀', '救赎', '强制爱', '先婚后爱'].map(function (n) { return RAIN_TONES.indexOf(n) >= 0 && !!RAIN_TONE_TEXT[n]; }).indexOf(false), -1, '题材签和感情签都在，而且各带一段说明');
+eq([/不写真正的暴力/.test(RAIN_TONE_TEXT['强制爱']), /屈不屈服，不写/.test(RAIN_TONE_TEXT['强制爱'])], [true, true], '强制爱那一段：心跳来自张力不来自伤害；被圈住的人怎么反应不写');
 eq(Object.keys(RAIN_TONE_TEXT).filter(function (n) { return !/只给|仍然只是事件|事件要长在/.test(RAIN_TONE_TEXT[n]); }), [], '每段说明都守着「只给事件」：不教 God 替角色演');
 eq(RAIN_TONE_GROUPS[0].names.filter(function (n) { return RAIN_TONE_TEXT[n]; }), [], '原来的八个调子名字自己说得清，不带说明');
 book.tones = ['狗血', '古言', '追妻火葬场'];
@@ -246,9 +247,9 @@ eq(streak, 0, '勾了不止一种：不会连着两场掷出同一个');
 book.tones = ['天马行空']; book.last_roll = '天马行空';
 eq(rainRoll(book, function () { return 0.5; }).name, '天马行空', '只勾了一种：掷出来就是它（没得避）');
 book.tones = []; book.last_roll = '';
-eq([rainAllPicks().length, rainRoll(book, function () { return 0.999; }).name], [17, '救赎'], '一个都没勾：在所有看得见的签里掷');
+eq([rainAllPicks().length, rainRoll(book, function () { return 0.999; }).name], [19, '先婚后爱'], '一个都没勾：在所有看得见的签里掷');
 sets.rain_presets = [{ id: 'rp_x', name: '修仙', text: '秘境、天劫' }];
-eq([rainAllPicks().length, rainRoll(book, function () { return 0.999; }).name], [18, '修仙'], '仓里自拟的也在骰子的池子里');
+eq([rainAllPicks().length, rainRoll(book, function () { return 0.999; }).name], [20, '修仙'], '仓里自拟的也在骰子的池子里');
 sets.rain_no_builtin = true; book.last_roll = '';
 eq([rainAllPicks().length, rainRoll(book, function () { return 0; }).name], [1, '修仙'], '收起内置：骰子只在自拟的里掷');
 sets.rain_presets = [];
