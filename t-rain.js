@@ -25,11 +25,11 @@ function grabVar(name) {
 var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMacro', 'recoverJsonObject', 'assertNotUpstreamRefusal',
   'forbidLeakCheck', 'boundedText', 'tagList', 'escapeReg', 'cleanMessageText', 'stripHtmlTags', 'floorSummary', 'storyDigest',
   'characterCardFullText', 'userPersonaText',
-  'rainPresets', 'findRainPreset', 'rainPicks', 'rainPickNames', 'rainPresetNameTaken', 'addRainPreset', 'removeRainPreset',
+  'rainPresets', 'findRainPreset', 'rainPicks', 'rainAllPicks', 'rainRoll', 'rainPickNames', 'rainPresetNameTaken', 'addRainPreset', 'removeRainPreset',
   'blankRainBook', 'rainEvery', 'rainDropText', 'rainLeak', 'rainInjectActive', 'rainGatherMaterials', 'rainReadLine', 'rainUserPrompt',
   'looseRainFields', 'parseRainDrop', 'retireDrop', 'stageDrop', 'askRainGod', 'rainStart', 'rainNow', 'rainSkip', 'rainStop', 'rainReset',
   'rainOnUserMessage', 'rainOnAiMessage', 'rainOnChatChanged', 'domeOn'];
-var code = ['RAIN_DEFAULT_EVERY', 'RAIN_TEXT_MAX', 'RAIN_KEEP', 'RAIN_TONES', 'RAIN_LIMITS', 'RAIN_TRAILER', 'RAIN_PRESET_MAX', 'RAIN_PRESET_NAME_MAX', 'RAIN_PRESET_TEXT_MAX'].map(grabVar).join('\n') + '\n' + fns.map(grab).join('\n');
+var code = ['RAIN_DEFAULT_EVERY', 'RAIN_TEXT_MAX', 'RAIN_KEEP', 'RAIN_TONE_GROUPS', 'RAIN_TONES', 'RAIN_TONE_TEXT', 'RAIN_LIMITS', 'RAIN_TRAILER', 'RAIN_PRESET_MAX', 'RAIN_PRESET_NAME_MAX', 'RAIN_PRESET_TEXT_MAX'].map(grabVar).join('\n') + '\n' + fns.map(grab).join('\n');
 
 var logs = [], toasts = [], injected = '', apiCalls = [], apiReply, chatTok = 'A', on = true, secret = '';
 var book, storyObj, rainFlight = null, rainLastRead = null;
@@ -219,6 +219,50 @@ eq([gone.name, sets.rain_presets.length, book.tones, rainPickNames(book)], ['甜
 eq(removeRainPreset('rp_不存在'), null, '删一个不存在的：不炸');
 sets.rain_presets = [];
 
+// ---------- 5c. 题材签、感情签、骰子（v3.18） ----------
+fresh(); sets.rain_presets = []; sets.rain_no_builtin = false;
+eq([RAIN_TONES.length, RAIN_TONES.slice(0, 8).join(''), RAIN_TONE_GROUPS.map(function (g) { return g.label + g.names.length; }).join(' ')], [17, '狗血天马行空搞笑修罗场虐心发糖惊悚奇遇', '调子8 题材3 感情6'], '内置签三组共 17 个；原来的八个名字和顺序没动（老聊天里勾着的不失联）');
+eq(['古言', '现言', '玛丽苏', '暗恋', '吃醋', '破镜重圆', '追妻火葬场', '相爱相杀', '救赎'].map(function (n) { return RAIN_TONES.indexOf(n) >= 0 && !!RAIN_TONE_TEXT[n]; }).indexOf(false), -1, '新加的九个都在，而且各带一段说明');
+eq(Object.keys(RAIN_TONE_TEXT).filter(function (n) { return !/只给|仍然只是事件|事件要长在/.test(RAIN_TONE_TEXT[n]); }), [], '每段说明都守着「只给事件」：不教 God 替角色演');
+eq(RAIN_TONE_GROUPS[0].names.filter(function (n) { return RAIN_TONE_TEXT[n]; }), [], '原来的八个调子名字自己说得清，不带说明');
+book.tones = ['狗血', '古言', '追妻火葬场'];
+up = rainUserPrompt(book, { card: '', persona: '', world: '', digest: '', recent: '' }, 'plan');
+eq([up.indexOf('勾选的调子：狗血、古言、追妻火葬场（一场只挑一种）') > 0, up.indexOf('其中这几种调子，是这个意思：\n· 古言：晋江古言式的桥段') > 0, up.indexOf('· 追妻火葬场：给做错了事的那一方立代价') > 0, up.indexOf('· 狗血：') < 0], [true, true, true, true], '勾了题材签、感情签：说明跟着发给 God；没说明的不硬凑');
+book.tones = ['狗血'];
+eq(rainUserPrompt(book, { card: '', persona: '', world: '', digest: '', recent: '' }, 'plan').indexOf('是这个意思') < 0, true, '只勾了老的调子：不多一栏说明');
+eq([addRainPreset('古言', 'x'), addRainPreset('救赎', 'x')], ['已经有一个叫「古言」的签了，换个名字', '已经有一个叫「救赎」的签了，换个名字'], '自拟的名字不能和新内置签撞');
+
+// 骰子
+book.tones = ['狗血', '天马行空', '搞笑']; book.dice = false;
+eq(rainRoll(book, function () { return 0; }), null, '没开骰子：不掷，调子还是 God 挑');
+book.dice = true; book.last_roll = '';
+eq([rainRoll(book, function () { return 0; }).name, book.last_roll], ['狗血', '狗血'], '开了骰子：在勾选的三个里掷，记下掷出的是哪个');
+eq(rainRoll(book, function () { return 0; }).name, '天马行空', '下一次避开上次掷出的那个（同样的随机数也不重复）');
+eq(rainRoll(book, function () { return 0.999; }).name, '搞笑', '随机数顶到头也不越界');
+var seen = {}; for (var rz = 0; rz < 300; rz++) seen[rainRoll(book).name] = (seen[rainRoll(book).name] || 0) + 1;
+eq(Object.keys(seen).sort(), ['天马行空', '搞笑', '狗血'].sort(), '掷三百次：三个都掷得到（冷门的不会一直轮不上）');
+var streak = 0, prevN = ''; for (rz = 0; rz < 200; rz++) { var nn = rainRoll(book).name; if (nn === prevN) streak++; prevN = nn; }
+eq(streak, 0, '勾了不止一种：不会连着两场掷出同一个');
+book.tones = ['天马行空']; book.last_roll = '天马行空';
+eq(rainRoll(book, function () { return 0.5; }).name, '天马行空', '只勾了一种：掷出来就是它（没得避）');
+book.tones = []; book.last_roll = '';
+eq([rainAllPicks().length, rainRoll(book, function () { return 0.999; }).name], [17, '救赎'], '一个都没勾：在所有看得见的签里掷');
+sets.rain_presets = [{ id: 'rp_x', name: '修仙', text: '秘境、天劫' }];
+eq([rainAllPicks().length, rainRoll(book, function () { return 0.999; }).name], [18, '修仙'], '仓里自拟的也在骰子的池子里');
+sets.rain_no_builtin = true; book.last_roll = '';
+eq([rainAllPicks().length, rainRoll(book, function () { return 0; }).name], [1, '修仙'], '收起内置：骰子只在自拟的里掷');
+sets.rain_presets = [];
+eq(rainRoll(book, function () { return 0; }), null, '收起了内置、仓里也空：没东西可掷，交还 God');
+sets.rain_no_builtin = false;
+// 骰子定了之后给 God 的话
+book.tones = ['狗血', '古言', '搞笑'];
+var rolledPick = { key: '古言', name: '古言', text: RAIN_TONE_TEXT['古言'], own: false };
+book.drops = [{ name: 'a', tone: '搞笑', text: 'x', seed: '', round: 1 }, { name: 'b', tone: '搞笑', text: 'y', seed: '', round: 2 }];
+up = rainUserPrompt(book, { card: '', persona: '', world: '', digest: '', recent: '', rolled: rolledPick }, 'plan');
+eq([up.indexOf('这一场的调子（骰子掷出来的，不由你选，也不要换）：古言') > 0, up.indexOf('它的意思（照着它下）：\n· 古言：晋江古言式的桥段') > 0], [true, true], '骰子定了：告诉 God 这一场就是这个调子，不由它选');
+eq([up.indexOf('勾选的调子') < 0, /【玩家想淋什么雨】[^【]*狗血/.test(up), up.indexOf('这一场换一种调子') < 0], [true, false, true], '别的签不给它看（看见了就会往顺手的偏）；也不再催它换调子');
+book.drops = []; book.dice = false; book.tones = [];
+
 // ---------- 6. 流程 ----------
 function round() { rainOnUserMessage(); rainOnAiMessage(); }
 function run() {
@@ -396,6 +440,24 @@ run().then(function () {
   return rainFlight;
 }).then(function () {
   eq([book.on, book.active, /✗ God 没下成这一场：God连接未配置/.test(logs[logs.length - 1]), toasts.length], [true, null, true, 1], '第一场没下成：雨还开着，报错给人看');
+
+  // v3.18 骰子进了真实的一场：请求里是掷出的调子，落下来的调子以骰子为准
+  fresh(); tavern.chat = [floor(true, '你好')]; sets.rain_presets = []; sets.rain_no_builtin = false;
+  book.tones = ['天马行空', '搞笑']; book.dice = true;
+  apiReply = drop('一场', { tone: '狗血' });   // God 自己填了别的调子
+  rainStart();
+  return rainFlight;
+}).then(function () {
+  var rolledName = book.last_roll;
+  eq([['天马行空', '搞笑'].indexOf(rolledName) >= 0, apiCalls[0].user.indexOf('骰子掷出来的，不由你选，也不要换）：' + rolledName) > 0, book.active.tone], [true, true, rolledName], '开雨那一场就掷了骰子；God 填了「狗血」不算数，落下来的调子是骰子掷的');
+  eq([injected.indexOf('调子：' + rolledName) > 0, logs.some(function (l) { return l === '🎲 骰子掷出：' + rolledName + '。这一场 God 照这个调子写。'; })], [true, true], '演员耳边的调子也是骰子掷的；掷出什么记进日志');
+  apiReply = drop('第二场');
+  rainNow();
+  return rainFlight;
+}).then(function () {
+  eq([['天马行空', '搞笑'].indexOf(book.active.tone) >= 0, apiCalls[1].user.indexOf('骰子掷出来的，不由你选，也不要换）：' + book.active.tone) > 0], [true, true], '「现在下一场」也掷骰子');
+  eq(apiCalls.length, 2, '骰子不多花一次模型调用');
+  book.dice = false;
 
   // v3.17 萤火之罩开着：雨歇着，进度原地不动
   fresh(); tavern.chat = [floor(true, '你好')];

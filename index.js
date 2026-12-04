@@ -28,7 +28,7 @@
 
     /* 面板上显示的版本号。改版本时这里和 manifest.json 一起改——
      * 界面上看得见版本，才能一眼确认新文件到底装上没有。 */
-    var VERSION = '3.17.1';
+    var VERSION = '3.18.0';
 
     var EXT_NAME = 'luciole_v2';
     var INJECT_KEY = 'luciole_v2_clue';
@@ -3645,7 +3645,7 @@
         '        <div id="lcl2_sky_status" class="lcl2-status-text" style="margin:6px 0 10px"></div>' +
         '        <details class="lcl2-sec" data-sec="mist.rain" open><summary><span class="lcl2-no">1</span><span class="lcl2-sum-t">剧情雨<span class="lcl2-sm">God 往故事里投事件</span></span></summary>' +
         '          <div class="lcl2-dim lcl2-help">主演模型算力有限，又护着自己的角色，戏容易越演越平。开了雨，<span class="lcl2-b">God 每隔几轮往故事里投一件事</span>：它读角色卡全部、你的人设全部、角色世界书全部、未隐藏楼层的摘要，看着此刻的现场，写一件它自己最想看的事——狗血的、天马行空的、搞笑的都行。God 只给事件，怎么接是你们两个人的戏。这一页和萤火之罩不掺合：罩开着的时候，雨自动歇着。</div>' +
-        '          <label class="lcl2-label">想淋什么雨（点选，可多选；一个不选 = 随 God；没有想玩的就点「＋ 自拟」）</label>' +
+        '          <label class="lcl2-label">想淋什么雨（点选，可多选，三组可以混着勾；一个不选 = 随 God；没有想玩的就点「＋ 自拟」）</label>' +
         '          <div id="lcl2_rain_tones" class="lcl2-chips"></div>' +
         '          <details id="lcl2_rain_depot" class="lcl2-step-think"><summary class="lcl2-dim">🗂 自拟预设仓<span id="lcl2_rain_depot_n"></span></summary>' +
         '            <div class="lcl2-dim">上面这几个不对胃口，就自己拟：修仙、甜甜恋爱、职场、末日求生……起个名字，写一段话告诉 God 这种雨是什么样的，存进仓里就多一个口味签，想拟多少拟多少。<span class="lcl2-b">仓是全局的</span>，换聊天、换角色都还在；勾不勾是每个聊天自己的事。说明只给 God 看，不进演员上下文。</div>' +
@@ -3654,8 +3654,9 @@
         '            <input id="lcl2_rain_new_name" class="text_pole" type="text" maxlength="12" placeholder="名字（例：修仙）">' +
         '            <textarea id="lcl2_rain_new_text" class="text_pole" rows="3" placeholder="写给 God：这种雨是什么样的。例：修仙世界里会有的事——秘境开启、宗门大比、天劫将至、仇家寻上山门、一件来历不明的法宝认主。有机缘也要有劫数，别写成纯打怪升级。"></textarea>' +
         '            <div class="lcl2-row"><button id="lcl2_rain_new_add" type="button" class="menu_button lcl2-manual">＋ 存进仓里</button></div>' +
-        '            <label class="checkbox_label"><input id="lcl2_rain_no_builtin" type="checkbox"><span>收起内置的八个（只用我自己拟的）</span></label>' +
+        '            <label class="checkbox_label"><input id="lcl2_rain_no_builtin" type="checkbox"><span>收起内置的口味签（只用我自己拟的）</span></label>' +
         '          </details>' +
+        '          <label class="checkbox_label" title="不让 God 自己挑调子"><input id="lcl2_rain_dice" type="checkbox"><span>🎲 掷骰子定调子（勾了几种时，每一场下哪一种由骰子抽，不让 God 自己挑——它有惯性，总挑顺手的那一两种；一个都没勾＝在所有签里抽）</span></label>' +
         '          <label class="lcl2-label">还想说的（只给 God 看：想看的桥段、想见的人、绝对不要的）</label>' +
         '          <textarea id="lcl2_rain_taste" class="text_pole" rows="3" placeholder="例：多来点修罗场，他的前任和我的青梅最好撞在同一张桌上。可以离谱，但不要死人，不要失忆梗。"></textarea>' +
         '          <div class="lcl2-grid">' +
@@ -4452,6 +4453,14 @@
             saveSettings();
             renderRainPanel(true);
             renderGuide();
+        });
+        $root.on('change', '#lcl2_rain_dice', function () {
+            var rb = rainBook();
+            if (!rb) return;
+            rb.dice = !!$(this).prop('checked');
+            if (!rb.dice) rb.last_roll = '';
+            saveStory();
+            if (rb.on) rainLog(rb.dice ? '🎲 骰子开了：从下一场起，调子由骰子定。' : '🎲 骰子收了：调子交还给 God 挑。');
         });
         $root.on('click', '#lcl2_rain_start', rainStart);
         $root.on('click', '#lcl2_rain_now', rainNow);
@@ -7043,7 +7052,30 @@
     var RAIN_DEFAULT_EVERY = 3;
     var RAIN_TEXT_MAX = 600;
     var RAIN_KEEP = 80;            // 雨迹最多留多少场
-    var RAIN_TONES = ['狗血', '天马行空', '搞笑', '修罗场', '虐心', '发糖', '惊悚', '奇遇'];
+    /* 内置的口味签，分三组（v3.18）。存进账本的键就是名字本身，所以名字不能改、只能加。
+     *   调子：这一场是什么味道
+     *   题材：照哪一类小说的桥段来（古言 / 现言 / 玛丽苏）
+     *   感情：给玩感情线的人——事件围着两个人的关系落
+     * RAIN_TONES 是摊平的全集，别处只认它。 */
+    var RAIN_TONE_GROUPS = [
+        { label: '调子', names: ['狗血', '天马行空', '搞笑', '修罗场', '虐心', '发糖', '惊悚', '奇遇'] },
+        { label: '题材', names: ['古言', '现言', '玛丽苏'] },
+        { label: '感情', names: ['暗恋', '吃醋', '破镜重圆', '追妻火葬场', '相爱相杀', '救赎'] }
+    ];
+    var RAIN_TONES = [].concat(RAIN_TONE_GROUPS[0].names, RAIN_TONE_GROUPS[1].names, RAIN_TONE_GROUPS[2].names);
+    /* 后两组的名字光看字面 God 会各猜各的，所以带一段说明，勾了才发给它。
+     * 每一段都守着同一条：只给事件，不给反应。 */
+    var RAIN_TONE_TEXT = {
+        '古言': '晋江古言式的桥段：赐婚、替嫁、和离、宫宴、选秀、世家倾轧、嫡庶之争、沙场归来、一道圣旨。事件要长在礼法、门第、皇权这些古代的规矩上。',
+        '现言': '现代言情、霸总小说式的桥段：契约婚姻、商战、董事会、豪门家宴、热搜、前任回国、医院走廊、一纸协议。事件要长在钱、名声、家族、职场这些现代的规矩上。',
+        '玛丽苏': '玛丽苏式的桥段，要的就是那股理直气壮的夸张：全场只为一人停下、身份当众揭晓、几方同时为一个人出手、迟到的撑腰、当众打脸。别不好意思，往足里写；但落下来的仍然只是事件。',
+        '暗恋': '围着「没说出口的喜欢」落：一个差点被发现的秘密、一次不得不独处的安排、一件写着名字的旧物被别人捡到、一句被第三个人听去的话。只给会让那份喜欢藏不住、或更难开口的事。',
+        '吃醋': '让一个「别人」进到两人之间：旧识来访、被人当众示好、一通深夜的电话、一件来历不明的礼物。只给让人心里发酸的事；酸不酸、怎么酸，是他们的。',
+        '破镜重圆': '给分开过的两个人：一件没还的旧物、一个共同认识的人带来的消息、一件不得不共处的差事、当年那件事的另一半真相露出一角。只给把旧账重新摆上桌的事，不替他们和好。',
+        '追妻火葬场': '给做错了事的那一方立代价：对方身边有了别人、当年的证据到了对方手里、想弥补却被挡在门外、迟到的真相已经没人想听。只给让「后悔」落到实处的事；原不原谅，不写。',
+        '相爱相杀': '给立场相对的两个人：各自的阵营同时下令、不得不联手一次、一方的把柄落到另一方手里、一个只能二选一的局面。只给让他们既离不开、又不能靠近的事。',
+        '救赎': '给困在泥里的那个人和伸手的那个人：旧伤被人当众揭开、能拉他出来的机会只有一次、施救的人自己也要付代价、他最不想被看见的样子被看见了。只给让「拉一把」变得很难、也很重的事。'
+    };
     /* God 读料：跟全局的读料保险丝走（v3.16 起；之前这里自己另定了一套小得多的数）。
      * 「全部」是字面意思——真裁了会在日志里说。 */
     var RAIN_LIMITS = { card: READ_FUSE.card, persona: READ_FUSE.persona, world: READ_FUSE.world, digest: READ_FUSE.digest, recent: READ_FUSE.story };
@@ -7067,6 +7099,8 @@
             tones: [],            // 勾选的调子
             every: RAIN_DEFAULT_EVERY,   // 每几轮下一场
             blind: false,         // 盲淋：落下来之前不给你看
+            dice: false,          // 骰子：这一场下哪种调子由代码掷，不让 God 自己挑
+            last_roll: '',        // 上一次掷出的是哪个签（键）：下一次尽量避开
             s_round: 0,           // 开雨以来你发了几条消息
             last_round: 0,        // 上一场是在第几轮落的（排下一场用）
             asked_round: -1,      // 本轮已经问过 God（重抽不重问）
@@ -7085,6 +7119,7 @@
         if (!isArray(rb.drops)) rb.drops = [];
         if (!isArray(rb.tones)) rb.tones = [];
         if (typeof rb.taste !== 'string') rb.taste = '';
+        if (typeof rb.last_roll !== 'string') rb.last_roll = '';
         if (typeof rb.every !== 'number') rb.every = RAIN_DEFAULT_EVERY;
         if (typeof rb.epoch !== 'number') rb.epoch = 0;
         if (typeof rb.s_round !== 'number') rb.s_round = 0;
@@ -7128,13 +7163,42 @@
         for (var i = 0; i < tones.length; i++) {
             var key = String(tones[i]);
             if (RAIN_TONES.indexOf(key) >= 0) {
-                if (!hideBuiltin) out.push({ key: key, name: key, text: '', own: false });
+                if (!hideBuiltin) out.push({ key: key, name: key, text: RAIN_TONE_TEXT[key] || '', own: false });
                 continue;
             }
             var p = findRainPreset(key);
             if (p && trim(p.name)) out.push({ key: key, name: trim(p.name), text: trim(p.text), own: true });
         }
         return out;
+    }
+
+    /* 面板上此刻看得见的所有签（内置的没被收起时算上，加上仓里自拟的）。骰子在一个都没勾时用它。 */
+    function rainAllPicks() {
+        var out = [], i;
+        if (!settings().rain_no_builtin) for (i = 0; i < RAIN_TONES.length; i++) out.push({ key: RAIN_TONES[i], name: RAIN_TONES[i], text: RAIN_TONE_TEXT[RAIN_TONES[i]] || '', own: false });
+        var own = rainPresets();
+        for (i = 0; i < own.length; i++) if (trim(own[i].name)) out.push({ key: own[i].id, name: trim(own[i].name), text: trim(own[i].text), own: true });
+        return out;
+    }
+
+    /* 骰子（v3.18）。勾了几种调子时，这一场下哪一种本来由 God 自己挑——
+     * 可模型有惯性，总挑顺手的那一两种，冷门的（比如天马行空）老是轮不上。
+     * 开了骰子，这一场的调子由代码掷，God 只管照着写。
+     * 在勾选的里掷；一个都没勾，就在所有看得见的签里掷。能避开就不连着掷出同一个。
+     * rnd 是给测试用的随机源；不传用 Math.random。没开骰子返回 null。 */
+    function rainRoll(rb, rnd) {
+        if (!rb || !rb.dice) return null;
+        var pool = rainPicks(rb);
+        if (!pool.length) pool = rainAllPicks();
+        if (!pool.length) return null;
+        if (pool.length > 1 && rb.last_roll) {
+            var rest = pool.filter(function (p) { return p.key !== rb.last_roll; });
+            if (rest.length) pool = rest;
+        }
+        var r = typeof rnd === 'function' ? rnd() : Math.random();
+        var pick = pool[Math.min(pool.length - 1, Math.max(0, Math.floor(r * pool.length)))];
+        rb.last_roll = pick.key;
+        return pick;
     }
 
     function rainPickNames(rb) {
@@ -7284,11 +7348,19 @@
         var parts = [], i;
         var want = [];
         var picks = rainPicks(rb);
-        if (picks.length) {
+        if (m.rolled) {
+            // 骰子定了：God 不挑也不换。别的签不给它看——看见了它就会往顺手的那边偏
+            want.push('这一场的调子（骰子掷出来的，不由你选，也不要换）：' + m.rolled.name);
+            if (m.rolled.text) want.push('它的意思（照着它下）：\n· ' + m.rolled.name + '：' + m.rolled.text);
+        } else if (picks.length) {
             want.push('勾选的调子：' + picks.map(function (p) { return p.name; }).join('、') + (picks.length > 1 ? '（一场只挑一种）' : ''));
             // 自拟的签带着玩家亲手写的说明：那就是这种雨的定义
-            var notes = [];
-            for (i = 0; i < picks.length; i++) if (picks[i].own && picks[i].text) notes.push('· ' + picks[i].name + '：' + picks[i].text);
+            var notes = [], builtinNotes = [];
+            for (i = 0; i < picks.length; i++) {
+                if (!picks[i].text) continue;
+                (picks[i].own ? notes : builtinNotes).push('· ' + picks[i].name + '：' + picks[i].text);
+            }
+            if (builtinNotes.length) want.push('其中这几种调子，是这个意思：\n' + builtinNotes.join('\n'));
             if (notes.length) want.push('其中玩家自拟的调子，是这个意思（照着它下）：\n' + notes.join('\n'));
         }
         if (trim(rb.taste)) want.push(trim(rb.taste));
@@ -7315,7 +7387,8 @@
             parts.push('【下过的雨（从旧到新；不要重复，可以接着发酵）】\n' + lines.join('\n'));
             var n = past.length;
             // 只勾了一种的人就是只想淋这一种：不催它换
-            if (picks.length !== 1 && n >= 2 && trim(past[n - 1].tone) && past[n - 1].tone === past[n - 2].tone) {
+            // 骰子开着：换不换由骰子说了算，也不催
+            if (!m.rolled && picks.length !== 1 && n >= 2 && trim(past[n - 1].tone) && past[n - 1].tone === past[n - 2].tone) {
                 parts.push('最近两场都是「' + past[n - 1].tone + '」。这一场换一种调子。');
             }
         }
@@ -7406,15 +7479,20 @@
         var st = story();
         rb.asked_round = round;
         renderRainPanel();
+        var rolled = null;
         rainFlight = rainGatherMaterials().then(function (materials) {
             if (chatChangedSince(homeToken)) throw new Error('切换了聊天，本次作废。');
             rainLastRead = rainReadLine(materials);
+            rolled = rainRoll(rb);
+            materials.rolled = rolled;
+            if (rolled) rainLog('🎲 骰子掷出：' + rolled.name + '。这一场 God 照这个调子写。');
             return callGodApi('雨', buildPrompt('rain', st), rainUserPrompt(rb, materials, mode), { max_tokens: 2500, temperature: 1, timeout_s: 300 });
         }).then(function (raw) {
             if (chatChangedSince(homeToken)) return;   // 人已经走了：作废，绝不写进别的聊天
             var fresh = rainBook();
             if (!fresh || !fresh.on || fresh.epoch !== epoch) return;   // 雨停了 / 停了又开：这一场过期
             var drop = parseRainDrop(raw);
+            if (rolled) drop.tone = rolled.name.slice(0, 12);   // 骰子定的调子以骰子为准，God 自己填了别的也不算
             if (mode === 'now') {
                 stageDrop(fresh, drop, '你点的', fresh.s_round + 1);
                 toast('🌧 「' + (fresh.blind ? '一场雨' : drop.name) + '」已经贴上，下一条回复里落下', 'success');
@@ -7449,7 +7527,7 @@
         rb.planned = null;
         rb.active = null;
         rb.used = false;
-        rainLog('🌧 开雨。每 ' + rainEvery(rb) + ' 轮一场' + (rainPickNames(rb).length ? '，调子：' + rainPickNames(rb).join('、') : '，调子随 God') + '。God 正在读料，写第一场……');
+        rainLog('🌧 开雨。每 ' + rainEvery(rb) + ' 轮一场' + (rainPickNames(rb).length ? '，调子：' + rainPickNames(rb).join('、') : (rb.dice ? '，调子全凭骰子' : '，调子随 God')) + (rb.dice ? '（🎲 每一场掷骰子定）' : '') + '。God 正在读料，写第一场……');
         saveStory();
         askRainGod('now').catch(function () { });
     }
@@ -7502,7 +7580,7 @@
         var rb = rainBook();
         if (!rb) return;
         var fresh = blankRainBook();
-        fresh.taste = rb.taste; fresh.tones = rb.tones; fresh.every = rb.every; fresh.blind = rb.blind;
+        fresh.taste = rb.taste; fresh.tones = rb.tones; fresh.every = rb.every; fresh.blind = rb.blind; fresh.dice = rb.dice;
         fresh.epoch = rb.epoch + 1;
         story().rain_book = fresh;
         rainClearInjection();
@@ -7628,13 +7706,27 @@
             var onChip = rb.tones.indexOf(key) >= 0;
             return '<button type="button" class="lcl2-chip' + (own ? ' lcl2-chip-own' : '') + (onChip ? ' lcl2-chip-on' : '') + '" data-tone="' + esc(key) + '" aria-pressed="' + (onChip ? 'true' : 'false') + '">' + esc(label) + '</button>';
         };
-        if (!settings().rain_no_builtin) for (var c = 0; c < RAIN_TONES.length; c++) chips += chipOf(RAIN_TONES[c], RAIN_TONES[c], false);
         var own = rainPresets();
+        var ownNames = {};
+        for (var o0 = 0; o0 < own.length; o0++) if (trim(own[o0].name)) ownNames[trim(own[o0].name)] = 1;
+        if (!settings().rain_no_builtin) {
+            for (var g = 0; g < RAIN_TONE_GROUPS.length; g++) {
+                chips += '<span class="lcl2-chip-cap">' + esc(RAIN_TONE_GROUPS[g].label) + '</span>';
+                for (var c = 0; c < RAIN_TONE_GROUPS[g].names.length; c++) {
+                    var nm = RAIN_TONE_GROUPS[g].names[c];
+                    // 仓里已经有个同名的自拟签（新版内置加进来之前拟的）：听玩家自己那份，内置的这枚不重复摆
+                    if (ownNames[nm] && rb.tones.indexOf(nm) < 0) continue;
+                    chips += chipOf(nm, nm, false);
+                }
+            }
+        }
+        chips += '<span class="lcl2-chip-cap">自拟</span>';
         for (var o = 0; o < own.length; o++) if (trim(own[o].name)) chips += chipOf(own[o].id, trim(own[o].name), true);
         chips += '<button type="button" class="lcl2-chip lcl2-chip-add" data-add="1" title="打开自拟预设仓，自己拟一个">＋ 自拟</button>';
         var $chips = $('#lcl2_rain_tones');
         if ($chips.data('html') !== chips) { $chips.html(chips).data('html', chips); }
         $('#lcl2_rain_no_builtin').prop('checked', !!settings().rain_no_builtin);
+        $('#lcl2_rain_dice').prop('checked', !!rb.dice);
         renderRainDepot(rb, force);
 
         renderRainTrail(rb);
@@ -8528,7 +8620,7 @@
                 if (picked[i].own) ownDefs.push({ name: picked[i].name, text: picked[i].text });
                 else builtin.push(picked[i].name);
             }
-            out.rain = { taste: rb.taste || '', tones: builtin, own: ownDefs, every: rb.every };
+            out.rain = { taste: rb.taste || '', tones: builtin, own: ownDefs, every: rb.every, dice: !!rb.dice };
         }
         return JSON.stringify(out, null, 1);
     }
@@ -8599,7 +8691,7 @@
             }
         }
         if (isObject(obj.rain) && (trim(obj.rain.taste) || (isArray(obj.rain.tones) && obj.rain.tones.length) || rainOwn.length)) {
-            rain = { taste: typeof obj.rain.taste === 'string' ? obj.rain.taste.slice(0, 2000) : '', tones: strList(obj.rain.tones, 12), own: rainOwn, every: clamp(parseInt(obj.rain.every, 10) || 3, 1, 99) };
+            rain = { taste: typeof obj.rain.taste === 'string' ? obj.rain.taste.slice(0, 2000) : '', tones: strList(obj.rain.tones, 24), own: rainOwn, every: clamp(parseInt(obj.rain.every, 10) || 3, 1, 99), dice: obj.rain.dice === true };
         }
         if (!acts.length && !steps.length && !veil && !mist && !rain) throw new Error('这段里是空的，没有可导入的东西。');
         return {
@@ -8721,6 +8813,7 @@
                 if (rb.tones.indexOf(have.id) < 0) rb.tones.push(have.id);
             }
             rb.every = board.rain.every;
+            rb.dice = !!board.rain.dice;
             rainLog('导入雨的口味' + (added ? '，自拟预设仓多了 ' + added + ' 个' : '') + '。雨迹不动；下一场 God 按新口味写。');
             what.push('雨的口味');
         }

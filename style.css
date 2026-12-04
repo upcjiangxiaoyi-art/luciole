@@ -2122,3 +2122,16 @@ body.reduced-motion .lcl2-firefly { animation: none !important; }
     #lcl2_panel .lcl2-mode .lcl2-b { font-size: 12.5px; }
     #lcl2_panel .lcl2-mode .lcl2-sm { font-size: 10.5px; }
 }
+
+
+/* ---- v3.18 口味签分组 ----
+ * 签从 8 个变成 17 个，摊成一片找不着。每组前面一个小标题，独占一行。 */
+#lcl2_panel .lcl2-chip-cap {
+    flex: 0 0 100%;
+    margin: 4px 0 -2px;
+    color: var(--lcl2-ink-3) !important;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .12em;
+}
+#lcl2_panel .lcl2-chip-cap:first-child { margin-top: 0; }

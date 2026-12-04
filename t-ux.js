@@ -255,7 +255,10 @@ var rp = packBoard(null, null, null, null, srcRain);
 eq(rp.indexOf('未婚妻') < 0 && rp.indexOf('停电') < 0 && rp.indexOf('s_round') < 0, true, '雨的包不带雨迹、台上那场和轮数');
 b = unpackBoard(rp);
 eq([b.rain.taste, b.rain.tones, b.rain.every, b.acts.length, b.mist], ['多来点修罗场', ['狗血', '搞笑'], 2, 0, null], '只带了雨的口味的包也认');
-eq(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { taste: 'x', tones: 'no', every: 999 } })).rain, { taste: 'x', tones: [], own: [], every: 99 }, '雨的口味乱写：夹回合法值');
+eq(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { taste: 'x', tones: 'no', every: 999 } })).rain, { taste: 'x', tones: [], own: [], every: 99, dice: false }, '雨的口味乱写：夹回合法值');
+// v3.18：骰子跟着口味一起搬
+eq(unpackBoard(packBoard(null, null, null, null, { taste: '', tones: ['狗血'], every: 3, dice: true })).rain.dice, true, '骰子开着：搬家带上');
+eq(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { taste: 'x', dice: 'yes' } })).rain.dice, false, '骰子那一栏乱写：当没开');
 target(); st = freshStory(); rbk = { on: false, taste: '旧的', tones: ['虐心'], every: 5, drops: [{ name: '老雨' }] }; mistLogs = [];
 eq(importBoard(unpackBoard(JSON.stringify({ luciole: BOARD_TAG, rain: { taste: '新的', tones: ['搞笑', '不存在的调子'], every: 2 } }))), true, '导入雨的口味');
 eq([rbk.taste, rbk.tones, rbk.every, rbk.drops.length, /导入雨的口味/.test(mistLogs[0])], ['新的', ['搞笑'], 2, 1, true], '口味换掉、不认识的调子丢掉、雨迹不动、记进雾林日志');
