@@ -221,8 +221,8 @@ sets.rain_presets = [];
 
 // ---------- 5c. 题材签、感情签、骰子（v3.18） ----------
 fresh(); sets.rain_presets = []; sets.rain_no_builtin = false;
-eq([RAIN_TONES.length, RAIN_TONES.slice(0, 8).join(''), RAIN_TONE_GROUPS.map(function (g) { return g.label + g.names.length; }).join(' ')], [23, '狗血天马行空搞笑修罗场虐心发糖惊悚奇遇', '调子10 题材3 感情10'], '内置签三组共 23 个；原来的八个名字和顺序没动（老聊天里勾着的不失联）');
-eq(['古言', '现言', '玛丽苏', '暗恋', '吃醋', '破镜重圆', '追妻火葬场', '相爱相杀', '救赎', '强制爱', '先婚后爱', '欢喜冤家', '海王斗法'].map(function (n) { return RAIN_TONES.indexOf(n) >= 0 && !!RAIN_TONE_TEXT[n]; }).indexOf(false), -1, '题材签和感情签都在，而且各带一段说明');
+eq([RAIN_TONES.length, RAIN_TONES.slice(0, 8).join(''), RAIN_TONE_GROUPS.map(function (g) { return g.label + g.names.length; }).join(' ')], [24, '狗血天马行空搞笑修罗场虐心发糖惊悚奇遇', '调子10 题材3 感情11'], '内置签三组共 24 个；原来的八个名字和顺序没动（老聊天里勾着的不失联）');
+eq(['古言', '现言', '玛丽苏', '暗恋', '吃醋', '破镜重圆', '追妻火葬场', '相爱相杀', '救赎', '强制爱', '先婚后爱', '欢喜冤家', '海王斗法', '风流债'].map(function (n) { return RAIN_TONES.indexOf(n) >= 0 && !!RAIN_TONE_TEXT[n]; }).indexOf(false), -1, '题材签和感情签都在，而且各带一段说明');
 eq([/不写真正的暴力/.test(RAIN_TONE_TEXT['强制爱']), /屈不屈服，不写/.test(RAIN_TONE_TEXT['强制爱'])], [true, true], '强制爱那一段：心跳来自张力不来自伤害；被圈住的人怎么反应不写');
 eq(Object.keys(RAIN_TONE_TEXT).filter(function (n) { return !/只给|仍然只是事件|事件要长在/.test(RAIN_TONE_TEXT[n]); }), [], '每段说明都守着「只给事件」：不教 God 替角色演');
 eq([RAIN_TONE_GROUPS[0].names.slice(0, 8).filter(function (n) { return RAIN_TONE_TEXT[n]; }), RAIN_TONE_GROUPS[0].names.slice(8)], [[], ['啼笑皆非', '倒霉']], '原来的八个调子名字自己说得清，不带说明；后加的两个排在它们后面');
@@ -248,9 +248,10 @@ eq(streak, 0, '勾了不止一种：不会连着两场掷出同一个');
 book.tones = ['天马行空']; book.last_roll = '天马行空';
 eq(rainRoll(book, function () { return 0.5; }).name, '天马行空', '只勾了一种：掷出来就是它（没得避）');
 book.tones = []; book.last_roll = '';
-eq([rainAllPicks().length, rainRoll(book, function () { return 0.999; }).name], [23, '海王斗法'], '一个都没勾：在所有看得见的签里掷');
+eq([rainAllPicks().length, rainRoll(book, function () { return 0.999; }).name], [24, '风流债'], '一个都没勾：在所有看得见的签里掷');
 sets.rain_presets = [{ id: 'rp_x', name: '修仙', text: '秘境、天劫' }];
-eq([rainAllPicks().length, rainRoll(book, function () { return 0.999; }).name], [24, '修仙'], '仓里自拟的也在骰子的池子里');
+eq([rainAllPicks().length, rainRoll(book, function () { return 0.999; }).name], [25, '修仙'], '仓里自拟的也在骰子的池子里');
+eq([/先从已经发生过的事里找/.test(RAIN_TONE_TEXT['风流债']), /有名有姓有凭据/.test(RAIN_TONE_TEXT['风流债']), /认不认，正主信不信、原不原谅，不写/.test(RAIN_TONE_TEXT['风流债'])], [true, true, true], '风流债：债主先从故事里已经发生过的事里找、要有凭据；认不认、原不原谅不写');
 sets.rain_no_builtin = true; book.last_roll = '';
 eq([rainAllPicks().length, rainRoll(book, function () { return 0; }).name], [1, '修仙'], '收起内置：骰子只在自拟的里掷');
 sets.rain_presets = [];
