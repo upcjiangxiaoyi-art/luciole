@@ -1,0 +1,35 @@
+# 每次推送、每个合并请求：把七份流程测试跑一遍。
+# 测试不依赖酒馆，也不装任何包——从 index.js 里抠出真实函数，把账本、注入口、模型换成假的。
+name: 流程测试
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: index.js 语法
+        run: node --check index.js
+      - name: 版本号对得上
+        run: |
+          js=$(grep -m1 "var VERSION = " index.js | sed "s/.*'\(.*\)'.*/\1/")
+          mf=$(node -p "require('./manifest.json').version")
+          echo "index.js: $js  manifest.json: $mf"
+          test "$js" = "$mf"
+      - name: 流程测试
+        run: |
+          fail=0
+          for t in t-*.js; do
+            echo "::group::$t"
+            node "$t" > out.txt 2>&1 || fail=1
+            grep -v '^✓' out.txt || true
+            echo "$(grep -c '^✓' out.txt) 项通过"
+            echo "::endgroup::"
+          done
+          exit $fail

@@ -23,7 +23,7 @@ function grabVar(name) {
 var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMacro', 'recoverJsonObject', 'assertNotUpstreamRefusal', 'forbidLeakCheck',
   'blankBumpBook', 'bumpEvery', 'bumpText', 'bumpLeak', 'bumpInjectActive', 'rainTakesNextRound', 'bumpUserPrompt', 'parseBumpVerdict',
   'retireBump', 'stageBump', 'askBumpGod', 'bumpStart', 'bumpNow', 'bumpSkip', 'bumpStop', 'bumpReset',
-  'bumpOnUserMessage', 'bumpOnAiMessage', 'bumpOnChatChanged', 'domeOn'];
+  'bumpOnUserMessage', 'bumpOnAiMessage', 'bumpOnChatChanged', 'domeOn', 'redoPeek', 'redoSlot', 'bumpRedo'];
 var code = ['BUMP_DEFAULT_EVERY', 'BUMP_TEXT_MAX', 'BUMP_KEEP', 'BUMP_LEVELS', 'BUMP_TRAILER'].map(grabVar).join('\n') + '\n' + fns.map(grab).join('\n');
 
 var logs = [], toasts = [], injected = '', apiCalls = [], apiReply, chatTok = 'A', on = true, secret = '';
@@ -289,6 +289,23 @@ bumpFlight.then(function () {
   bumpReset();
   var nb = storyObj.bump_book;
   eq([nb.bumps.length, nb.on, nb.note, nb.level, nb.every, nb.epoch > ep], [0, false, '留着', 'gentle', 4, true], '清空坎迹：走回平路，崎岖度、间隔、你写的话保留');
+
+  // 删楼后重立（v3.19）
+  on = true; bumpFlight = null; rainFlight = null; storyObj = { bump_book: null };
+  book = blankBumpBook(); book.on = true; book.every = 99; book.s_round = 3; logs = []; toasts = []; injected = '';
+  stageBump(book, { id: 'b1', name: '车坏了', text: '车在半路抛锚', why: '太顺', price: '得有人走回去求助' }, '太顺', 4);
+  bumpOnUserMessage(); bumpOnAiMessage();
+  eq([book.active.name, book.used], ['车坏了', true], '这一道随回复立过了');
+  bumpRedo();
+  eq([book.active.name, book.used, book.bumps.length, injected.indexOf('车在半路抛锚') >= 0, /重立一次/.test(logs[logs.length - 1])], ['车坏了', false, 0, true, true], '重立：当它没立过，还在耳边，日志留痕');
+  bumpOnUserMessage();
+  eq([book.active && book.active.name, book.bumps.length], ['车坏了', 0], '删掉重发的那一条：不退场、不记进坎迹');
+  bumpOnAiMessage(); bumpOnUserMessage();
+  eq([book.active, book.bumps.length, book.bumps[0].price], [null, 1, '得有人走回去求助'], '这回真立过了才记账，判据还在');
+  bumpRedo();
+  eq([book.active.name, book.bumps.length, book.used], ['车坏了', 0, false], '已经记进坎迹的那一道：请回来，从坎迹里划掉');
+  toasts = []; bumpRedo();
+  eq(/没有可以重立/.test(toasts[0]), true, '还没立过：没什么可重立的');
 
   console.log(fails ? ('\n' + fails + ' FAILED') : '\nALL PASS');
   process.exit(fails ? 1 : 0);

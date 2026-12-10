@@ -1764,6 +1764,9 @@
 #lcl2_panel .lcl2-note-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 #lcl2_panel .lcl2-note-veil,
 #lcl2_panel .lcl2-note-step,
+#lcl2_panel .lcl2-note-rain,
+#lcl2_panel .lcl2-note-bump,
+#lcl2_panel .lcl2-note-dome,
 #lcl2_panel .lcl2-note-x {
     display: inline-flex;
     align-items: center;
@@ -1788,6 +1791,53 @@
     padding: 0;
     background: var(--lcl2-card);
     color: var(--lcl2-ink) !important;
+}
+
+/* 重来一次的三个键带着那一场的名字，名字可能很长：别把一排按钮撑破 */
+#lcl2_panel .lcl2-note-rain,
+#lcl2_panel .lcl2-note-bump,
+#lcl2_panel .lcl2-note-dome {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    line-height: 27px;
+    text-overflow: ellipsis;
+}
+
+/* ============================================================
+   17d. 随手（v3.19）：开局默认 / 快捷命令 / 诊断包
+   ============================================================ */
+#lcl2_panel .lcl2-def-line {
+    padding: 6px 0;
+    border-bottom: 1px dashed var(--lcl2-line-soft);
+    color: var(--lcl2-ink) !important;
+    font-size: 12.5px;
+    line-height: 1.55;
+}
+#lcl2_panel .lcl2-def-line:last-child { border-bottom: 0; }
+
+/* 一条命令一行：点一下复制 */
+#lcl2_panel .lcl2-cmd {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    padding: 8px 0;
+    border-bottom: 1px dashed var(--lcl2-line-soft);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+#lcl2_panel .lcl2-cmd:last-child { border-bottom: 0; }
+#lcl2_panel .lcl2-cmd:active { background: var(--lcl2-spot-soft); }
+#lcl2_panel .lcl2-cmd .lcl2-code { flex: 0 0 auto; font-size: 12px; font-weight: 700; }
+#lcl2_panel .lcl2-cmd-d { flex: 1 1 160px; color: var(--lcl2-ink-2) !important; font-size: 12px; line-height: 1.5; }
+
+/* 诊断包预览：等宽小字，给人扫一眼里面有什么 */
+#lcl2_panel#lcl2_panel .lcl2-diag-text {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.55;
+    white-space: pre-wrap;
 }
 
 /* 键盘操作时的焦点框 */

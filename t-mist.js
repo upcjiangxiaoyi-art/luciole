@@ -27,7 +27,7 @@ var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMa
   'domeEventText', 'domeEventLeak', 'domeInjectEvent', 'domeCaseText', 'mistUserPrompt', 'parseDomeEvent', 'parseMistVerdict', 'parseDomeCase',
   'mistGatherMaterials', 'retireDomeEvent', 'stageDomeEvent', 'enterScene', 'domeGodCall', 'askMistGod', 'domeCasePrompt', 'domeHushSky',
   'mistEnter', 'mistNext', 'domeAct', 'domeSkipEvent', 'domeReveal', 'domeCaseDrop', 'mistLeave', 'mistReset',
-  'mistOnUserMessage', 'mistOnAiMessage', 'mistOnChatChanged'];
+  'mistOnUserMessage', 'mistOnAiMessage', 'mistOnChatChanged', 'redoPeek', 'redoSlot', 'domeRedoPeek', 'domeRedo'];
 var code = ['MIST_DEFAULT_INTERVAL', 'MIST_MAX_SCENES', 'MIST_FIELD_MAX', 'DOME_EVENT_MAX', 'DOME_EVENT_KEEP', 'DOME_KINDS', 'DOME_CASE_WINDOW', 'MIST_COOLDOWN', 'DOME_EVENT_TRAILER'].map(grabVar).join('\n')
   + '\n' + fns.map(grab).join('\n');
 var logs = [], skyLogs = [], toasts = [], injected = '', evInjected = '', apiCalls = [], apiReply, chatTok = 'A', on = true;
@@ -352,6 +352,29 @@ function run() {
     eq([nb.scenes.length, nb.events.length, nb.casefile, nb.on, nb.premise, nb.interval, nb.case_on, skyCalls.indexOf('bump-restore') >= 0], [0, 0, null, false, '留着', 5, true, true], '清空这一局：足迹、落过的手、案卷都清，罩收；底稿、间隔、藏案子的勾保留；雨和坎放回来');
 
     eq([domeOn(), (storyObj.mist_book.on = true, domeOn()), (storyObj = {}, domeOn())], [false, true, false], 'domeOn 只读账本：罩开着才算，没有账本不建账本');
+
+    // 删楼后重落（v3.19）
+    on = true; mistFlight = null; secret = '';
+    book = blankMistBook(); book.on = true; book.interval = 99; book.s_round = 3;
+    book.scenes = [{ id: 's1', name: '夜班列车', env: '窗外没有风景', cast: '', rules: '', exit: '', entered_round: 0 }]; book.current_idx = 0;
+    logs = []; toasts = []; evInjected = '';
+    stageDomeEvent(book, { id: 'e1', kind: '变故', name: '停电', text: '整节车厢的灯灭了' }, '', 4);
+    mistOnUserMessage(); mistOnAiMessage();
+    eq([book.event.name, book.event_used], ['停电', true], '这一手随回复落下了');
+    domeRedo();
+    eq([book.event.name, book.event_used, book.events.length, evInjected.indexOf('整节车厢的灯灭了') >= 0, /重落一次/.test(logs[logs.length - 1])], ['停电', false, 0, true, true], '重落：当它没落过，还贴在耳边，日志留痕');
+    mistOnUserMessage();
+    eq([book.event && book.event.name, book.events.length], ['停电', 0], '删掉重发的那一条：不退场、不记账');
+    mistOnAiMessage(); mistOnUserMessage();
+    eq([book.event, book.events.length, book.events[0].scene], [null, 1, '夜班列车'], '这回真落过了才记账');
+    domeRedo();
+    eq([book.event.name, book.events.length, book.event_used], ['停电', 0, false], '已经记账的那一手：还在同一处，请回台上');
+    book.event_used = true; mistOnUserMessage();
+    book.scenes.push({ id: 's2', name: '终点站', env: '站台很空', cast: '', rules: '', exit: '', entered_round: 6 }); book.current_idx = 1;
+    toasts = []; domeRedo();
+    eq([book.event, book.events.length, /没有可以重落/.test(toasts[0])], [null, 1, true], '上一手是在上一处落的，已经换了地方：不请回来');
+    book.on = false; toasts = []; domeRedo();
+    eq(/罩没开着/.test(toasts[0]), true, '罩收着：不重落');
 
     console.log(fails ? ('\n' + fails + ' FAILED') : '\nALL PASS');
     process.exit(fails ? 1 : 0);

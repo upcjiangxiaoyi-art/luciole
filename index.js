@@ -28,7 +28,7 @@
 
     /* 面板上显示的版本号。改版本时这里和 manifest.json 一起改——
      * 界面上看得见版本，才能一眼确认新文件到底装上没有。 */
-    var VERSION = '3.18.4';
+    var VERSION = '3.19.0';
 
     var EXT_NAME = 'luciole_v2';
     var INJECT_KEY = 'luciole_v2_clue';
@@ -200,7 +200,10 @@
             prompt_presets: { active: 'builtin', list: [] },
             /* 界面偏好（v3.11）：哪些分格开着、哪些说明收起了、面板是否靠边停。
              * 只管面板长什么样，不参与任何一幕的运行。 */
-            ui: { open: {}, nohelp: {}, dock: false }
+            ui: { open: {}, nohelp: {}, dock: false },
+            /* 开局默认（v3.19）：玩家存下的一套旋钮（间隔、模式、口味签……不含任何内容）。
+             * 新聊天的账本第一次被创建时套上去。null = 没存过，用出厂配置。 */
+            defaults: null
         };
     }
 
@@ -361,7 +364,10 @@
         var c = ctx();
         var meta = c.chatMetadata;
         if (!isObject(meta)) return null;   // 没有打开聊天
-        if (!isObject(meta[EXT_NAME])) meta[EXT_NAME] = blankStory();
+        if (!isObject(meta[EXT_NAME])) {
+            meta[EXT_NAME] = blankStory();
+            seedDefaults('veil', meta[EXT_NAME].config);   // 新聊天：有存过的开局默认就套上
+        }
         return meta[EXT_NAME];
     }
 
@@ -2960,6 +2966,7 @@
         renderFloorNote();
         renderOnAir();
         renderUsage();
+        renderDefaults();
         syncFloater();
     }
 
@@ -3378,6 +3385,9 @@
         '          <span class="lcl2-note-btns">' +
         '            <span class="lcl2-note-veil" role="button">线索回拨一轮</span>' +
         '            <span class="lcl2-note-step" role="button">步骤退回上一步</span>' +
+        '            <span class="lcl2-note-rain" role="button" style="display:none"></span>' +
+        '            <span class="lcl2-note-bump" role="button" style="display:none"></span>' +
+        '            <span class="lcl2-note-dome" role="button" style="display:none"></span>' +
         '            <span class="lcl2-note-x" role="button" title="不用管">✕</span>' +
         '          </span>' +
         '        </div>' +
@@ -3765,7 +3775,7 @@
 
 
         '      <div class="lcl2-backstage">' +
-        '        <div class="lcl2-sub"><span class="lcl2-b">幕后</span><span class="lcl2-sm lcl2-dim">　三幕共用</span></div>' +
+        '        <div class="lcl2-sub"><span class="lcl2-b">幕后</span><span class="lcl2-sm lcl2-dim">　四页共用</span></div>' +
         '        <details class="lcl2-sec" data-sec="all.onair"><summary><span class="lcl2-no lcl2-no-sym">耳</span><span class="lcl2-sum-t">演员此刻耳边<span class="lcl2-sm">正在生效的注入，一字不差</span></span></summary>' +
         '          <div class="lcl2-dim lcl2-help">这里列的是此刻真正挂在演员上下文里的字，直接从酒馆的注入口读回来，不是小萤火「以为」挂了什么。演员演歪了先来这儿看：是它不听话，还是我们给错了。越靠上的离它的下一句回复越近。总闸拉着时全是空的。</div>' +
         '          <div id="lcl2_onair"></div>' +
@@ -3783,6 +3793,24 @@
         '          <div class="lcl2-row"><button id="lcl2_board_copy" type="button" class="menu_button lcl2-manual">📋 复制</button></div>' +
         '          <textarea id="lcl2_board_text" class="text_pole" rows="3" placeholder="把在别的聊天里复制的那一整段粘到这里"></textarea>' +
         '          <div class="lcl2-row"><button id="lcl2_board_import" type="button" class="menu_button">📥 导入</button></div>' +
+        '        </details>' +
+        '        <details class="lcl2-sec" data-sec="all.defaults"><summary><span class="lcl2-no lcl2-no-sym">默</span><span class="lcl2-sum-t">开局默认<span class="lcl2-sm">新聊天不用再重勾一遍</span></span></summary>' +
+        '          <div class="lcl2-dim lcl2-help">雨的口味、崎岖度、各种间隔、翻页方式……都是每个聊天自己记的。在一个配顺手了的聊天里点「存成默认」，之后<span class="lcl2-b">新开的聊天</span>就照这套开局。只存旋钮，不存内容——秘密、大纲、底稿、你写给 God 的话一个字不带。已经开过的聊天不会被悄悄改掉；想让它也用上，点「套到这个聊天」（正跑着的那几样不动）。</div>' +
+        '          <div id="lcl2_defaults_state"></div>' +
+        '          <div class="lcl2-row">' +
+        '            <button id="lcl2_defaults_save" type="button" class="menu_button lcl2-manual">💾 把这个聊天的配置存成默认</button>' +
+        '            <button id="lcl2_defaults_apply" type="button" class="menu_button">套到这个聊天</button>' +
+        '            <button id="lcl2_defaults_clear" type="button" class="menu_button lcl2-danger-soft">清掉默认</button>' +
+        '          </div>' +
+        '        </details>' +
+        '        <details class="lcl2-sec" data-sec="all.cmds"><summary><span class="lcl2-no lcl2-no-sym">令</span><span class="lcl2-sum-t">快捷命令<span class="lcl2-sm">绑到 Quick Reply，不开面板也能点</span></span></summary>' +
+        '          <div class="lcl2-dim lcl2-help">玩的时候最常点的那几下都有一条酒馆命令。在酒馆的 Quick Reply 里新建一个按钮，内容填下面任意一条，以后聊天框上方一点就行。每条命令做的事和面板上那颗按钮一模一样，该拦的照样拦（没开雨时点「现在下一场」只会提醒你先开雨）。点一行可以复制。</div>' +
+        '          <div id="lcl2_cmds"></div>' +
+        '        </details>' +
+        '        <details class="lcl2-sec" data-sec="all.diag"><summary><span class="lcl2-no lcl2-no-sym">诊</span><span class="lcl2-sum-t">诊断包<span class="lcl2-sm">哪里不对，一键打包给帮你调的人</span></span></summary>' +
+        '          <div class="lcl2-dim lcl2-help">God 判得准不准、落的手合不合适，只有真模型能回答；不对了得调提示词。诊断包把调提示词要看的东西打成一段文字：版本、各页设置、演员此刻耳边、God 最近几次出手、四本日志的尾巴、你改过的提示词。<span class="lcl2-b">不带</span>密钥（只说填没填，地址只留主机名）、第一幕的秘密和线索原文、随身须知正文、罩里的案卷、盲玩和盲淋下还没亮出来的东西；凡是和秘密连续五个字对得上的地方会被涂黑成 █。里面有你的剧情，也有 God 给自己留的后手和坎的判据（面板上默认折着的那些）——贴之前可以在下面的框里看一眼，怕被剧透就别细看。</div>' +
+        '          <div class="lcl2-row"><button id="lcl2_diag_copy" type="button" class="menu_button lcl2-manual">📋 复制诊断包</button></div>' +
+        '          <textarea id="lcl2_diag_text" class="text_pole lcl2-diag-text" rows="4" readonly placeholder="点上面的按钮，这里会出现诊断包的全文"></textarea>' +
         '        </details>' +
         '      </div>' +
 
@@ -3862,6 +3890,7 @@
         $root.on('click', '#lcl2_theme', toggleTheme);
         bindUxEvents($root);
         bindBackstageEvents($root);
+        bindKitEvents($root);
 
         $root.on('change input', '#lcl2_secret, #lcl2_banned, #lcl2_total, #lcl2_interval, #lcl2_count, #lcl2_intensity, #lcl2_order, #lcl2_author', function (e) {
             readFormIntoStory();
@@ -4874,6 +4903,7 @@
         } else if (!isObject(st.act_book) || st.act_book.v !== 3) {
             // v1 愿望星图不做迁移：数据形状与心智模型都不同。旧数据原样留在账本里不动。
             st.act_book = blankActBook();
+            seedDefaults('act', st.act_book);
         }
         var ab = st.act_book;
         if (!isArray(ab.acts)) ab.acts = [];
@@ -5660,7 +5690,7 @@
     function stepBook() {
         var st = story();
         if (!st) return null;
-        if (!isObject(st.step_book) || st.step_book.v !== 1) st.step_book = blankStepBook();
+        if (!isObject(st.step_book) || st.step_book.v !== 1) { st.step_book = blankStepBook(); seedDefaults('step', st.step_book); }
         var sb = st.step_book;
         if (!isArray(sb.steps)) sb.steps = [];
         if (typeof sb.wish !== 'string') sb.wish = '';
@@ -6227,7 +6257,7 @@
     function mistBook() {
         var st = story();
         if (!st) return null;
-        if (!isObject(st.mist_book) || st.mist_book.v !== 1) st.mist_book = blankMistBook();
+        if (!isObject(st.mist_book) || st.mist_book.v !== 1) { st.mist_book = blankMistBook(); seedDefaults('dome', st.mist_book); }
         var mb = st.mist_book;
         if (!isArray(mb.scenes)) mb.scenes = [];
         if (!isArray(mb.ledger)) mb.ledger = [];
@@ -7121,7 +7151,7 @@
     function rainBook() {
         var st = story();
         if (!st) return null;
-        if (!isObject(st.rain_book) || st.rain_book.v !== 1) st.rain_book = blankRainBook();
+        if (!isObject(st.rain_book) || st.rain_book.v !== 1) { st.rain_book = blankRainBook(); seedDefaults('rain', st.rain_book); }
         var rb = st.rain_book;
         if (!isArray(rb.drops)) rb.drops = [];
         if (!isArray(rb.tones)) rb.tones = [];
@@ -7872,7 +7902,7 @@
     function bumpBook() {
         var st = story();
         if (!st) return null;
-        if (!isObject(st.bump_book) || st.bump_book.v !== 1) st.bump_book = blankBumpBook();
+        if (!isObject(st.bump_book) || st.bump_book.v !== 1) { st.bump_book = blankBumpBook(); seedDefaults('bump', st.bump_book); }
         var bb = st.bump_book;
         if (!isArray(bb.bumps)) bb.bumps = [];
         if (!BUMP_LEVELS[bb.level]) bb.level = 'standard';
@@ -9104,12 +9134,23 @@
         return startedAt > 0 && nowMs - startedAt >= 0 && nowMs - startedAt < REGEN_WINDOW_MS;
     }
 
+    /* 删楼之后有哪几样值得问。veil / step 是布尔；rain / bump / dome 是「会被重来的那一场的名字」或 null——
+     * 名字要写到按钮上：让人看得见重来的是哪一场，才判断得了该不该点。
+     * 罩开着的时候雨和坎歇着，不问它们。 */
     function floorNoteFor(st) {
         if (!st) return null;
-        var sb = st.step_book;
-        var veil = st.status === 'lit' && st.clock.round > 0;
-        var step = isObject(sb) && !!sb.on && sb.cursor > 0;
-        return (veil || step) ? { veil: veil, step: step } : null;
+        var sb = st.step_book, rb = st.rain_book, bb = st.bump_book, mb = st.mist_book;
+        var domeOpen = isObject(mb) && !!mb.on;
+        var out = {
+            veil: st.status === 'lit' && st.clock.round > 0,
+            step: isObject(sb) && !!sb.on && sb.cursor > 0,
+            rain: null, bump: null, dome: null
+        };
+        var x;
+        if (!domeOpen && isObject(rb) && rb.on && (x = redoPeek(rb, 'active', 'used', 'drops'))) out.rain = trim(x.name) || '这一场';
+        if (!domeOpen && isObject(bb) && bb.on && (x = redoPeek(bb, 'active', 'used', 'bumps'))) out.bump = trim(x.name) || '这一道';
+        if ((x = domeRedoPeek(mb))) out.dome = trim(x.name) || '这一手';
+        return (out.veil || out.step || out.rain || out.bump || out.dome) ? out : null;
     }
 
     function onFloorsDeleted() {
@@ -9145,6 +9186,10 @@
         $n.find('.lcl2-note-text').text('你删了' + (floorNote.gone > 0 ? ' ' + floorNote.gone + ' 楼' : '楼') + '。小萤火的进度不会自己往回走——要退一格吗？');
         $n.find('.lcl2-note-veil').toggle(!!(floorNote.veil && live.veil));
         $n.find('.lcl2-note-step').toggle(!!(floorNote.step && live.step));
+        // 名字用此刻的（live）：提示挂着的这段时间里，台上那一场可能已经换了
+        $n.find('.lcl2-note-rain').text('雨：重下「' + (live.rain || '') + '」').toggle(!!(floorNote.rain && live.rain));
+        $n.find('.lcl2-note-bump').text('坎：重立「' + (live.bump || '') + '」').toggle(!!(floorNote.bump && live.bump));
+        $n.find('.lcl2-note-dome').text('罩：重落「' + (live.dome || '') + '」').toggle(!!(floorNote.dome && live.dome));
         $n.show();
     }
 
@@ -9181,7 +9226,7 @@
         function renderFloorNoteAfter(which) {
             if (!floorNote) return;
             floorNote[which] = false;          // 这一样退过了，按钮收起
-            if (!floorNote.veil && !floorNote.step) floorNote = null;
+            if (!floorNote.veil && !floorNote.step && !floorNote.rain && !floorNote.bump && !floorNote.dome) floorNote = null;
             renderFloorNote();
         }
 
@@ -9247,6 +9292,582 @@
     }
 
     /* ================================================================
+     * 8e. 随手（v3.19）
+     *
+     * 四件让日子好过一点的事：删楼提示跟上雨、坎和罩；开局默认；
+     * 快捷命令；诊断包。仍然不新增注入通道，不改任何一条流水线——
+     * 「重来一次」只是把已有的 used 记号拨回去，走的还是原来那条路。
+     * ================================================================ */
+
+    /* ---- 占一个回复位的三样（雨 / 坎 / 罩里那一手）：重来一次 ----
+     * 它们都是「贴上 → 随回复落下 → 你再发言才退场记账」。删掉那一轮重发，
+     * 账上记着「落过」，正文里却已经没有这件事——God 下一次还会接着发酵它。
+     * 重来一次分两种：
+     *   台上那场已经随被删的回复落过 → 当它没落过，原地再落一次；
+     *   台上空着 → 把最近记进账的那一场请回台上。
+     * peek 只看不动（给提示上的按钮起名字用），slot 真的动手。 */
+    function redoPeek(book, aKey, uKey, lKey) {
+        if (!isObject(book)) return null;
+        if (book[aKey]) return book[uKey] ? book[aKey] : null;   // 台上那场还没落过：没什么可重来的
+        var list = book[lKey];
+        return (isArray(list) && list.length) ? list[list.length - 1] : null;
+    }
+
+    function redoSlot(book, aKey, uKey, lKey) {
+        var item = redoPeek(book, aKey, uKey, lKey);
+        if (!item) return null;
+        if (!book[aKey]) { book[lKey].pop(); book[aKey] = item; }
+        book[uKey] = false;
+        return item;
+    }
+
+    function rainRedo() {
+        if (powerGate()) return;
+        var rb = rainBook();
+        if (!rb || !rb.on) return toast('雨没在下', 'info');
+        if (domeOn()) return toast('萤火之罩开着，雨歇着', 'info');
+        var d = redoSlot(rb, 'active', 'used', 'drops');
+        if (!d) return toast('没有可以重下的那一场', 'info');
+        rainInjectActive();
+        rainLog('第 ' + rb.s_round + ' 轮：🌧「' + d.name + '」重下一次——它落下的那一轮被删了，会随下一条回复再落。');
+        saveStory();
+        renderRainPanel(true);
+    }
+
+    function bumpRedo() {
+        if (powerGate()) return;
+        var bb = bumpBook();
+        if (!bb || !bb.on) return toast('现在走的是平路', 'info');
+        if (domeOn()) return toast('萤火之罩开着，坎歇着', 'info');
+        var b = redoSlot(bb, 'active', 'used', 'bumps');
+        if (!b) return toast('没有可以重立的那一道', 'info');
+        bumpInjectActive();
+        bumpLog('第 ' + bb.s_round + ' 轮：⛰️「' + b.name + '」重立一次——它立着的那一轮被删了，会随下一条回复再立。');
+        saveStory();
+        renderBumpPanel(true);
+    }
+
+    /* 罩里那一手多一道规矩：上一手若是在上一处落的，换了地方就不请回来 */
+    function domeRedoPeek(mb) {
+        if (!isObject(mb) || !mb.on) return null;
+        var ev = redoPeek(mb, 'event', 'event_used', 'events');
+        if (!ev) return null;
+        if (mb.event) return ev;
+        var cur = (isArray(mb.scenes) && mb.current_idx >= 0) ? mb.scenes[mb.current_idx] : null;
+        return (cur && ev.scene === cur.name) ? ev : null;
+    }
+
+    function domeRedo() {
+        if (powerGate()) return;
+        var mb = mistBook();
+        if (!mb || !mb.on) return toast('罩没开着', 'info');
+        if (!domeRedoPeek(mb)) return toast('没有可以重落的那一手', 'info');
+        var ev = redoSlot(mb, 'event', 'event_used', 'events');
+        domeInjectEvent();
+        mistLog('第 ' + mb.s_round + ' 轮：〔' + ev.kind + '〕「' + ev.name + '」重落一次——它落下的那一轮被删了，会随下一条回复再落。');
+        saveStory();
+        renderMistPanel(true);
+    }
+
+    /* ---- 开局默认 ----
+     * 雨的口味、崎岖度、各种间隔都是每个聊天自己记的，新开一个聊天要重勾一遍。
+     * 「存成默认」只存旋钮，不存内容：秘密、大纲、底稿、你写给 God 的话一个字不带。
+     * 新聊天的账本第一次被创建时套上去；已经有账本的聊天不会被悄悄改掉。 */
+    var DEFAULT_PARTS = [
+        ['veil', '帷幕沙漏', ['run_mode', 'kind', 'order_mode', 'intensity', 'interval', 'total_rounds', 'clue_count', 'author_mode']],
+        ['act', '星星点灯', ['pilot', 'default_rounds', 'pilot_min']],
+        ['step', '剧情步骤', ['want', 'per_step', 'link']],
+        ['rain', '剧情雨', ['tones', 'every', 'blind', 'dice']],
+        ['bump', '崎岖', ['level', 'every']],
+        ['dome', '萤火之罩', ['interval', 'case_on']]
+    ];
+
+    function defaultFields(part) {
+        for (var i = 0; i < DEFAULT_PARTS.length; i++) if (DEFAULT_PARTS[i][0] === part) return DEFAULT_PARTS[i][2];
+        return [];
+    }
+
+    /* 值只认三种：数字、布尔、字符串，外加「字符串数组」（雨的口味签）。别的一律不收。 */
+    function cleanDefaultValue(v) {
+        if (typeof v === 'number' && isFinite(v)) return v;
+        if (typeof v === 'boolean' || typeof v === 'string') return v;
+        if (isArray(v)) {
+            var out = [];
+            for (var i = 0; i < v.length && out.length < 80; i++) if (typeof v[i] === 'string') out.push(v[i]);
+            return out;
+        }
+        return undefined;
+    }
+
+    function pickDefaults(part, src) {
+        var out = {}, f = defaultFields(part), any = false;
+        if (!isObject(src)) return null;
+        for (var i = 0; i < f.length; i++) {
+            var v = cleanDefaultValue(src[f[i]]);
+            if (v !== undefined) { out[f[i]] = v; any = true; }
+        }
+        return any ? out : null;
+    }
+
+    /* 从一个聊天的账本里抽出旋钮 */
+    function defaultsFrom(st) {
+        if (!st) return null;
+        var d = {}, any = false;
+        var src = { veil: st.config, act: st.act_book, step: st.step_book, rain: st.rain_book, bump: st.bump_book, dome: st.mist_book };
+        for (var i = 0; i < DEFAULT_PARTS.length; i++) {
+            var p = pickDefaults(DEFAULT_PARTS[i][0], src[DEFAULT_PARTS[i][0]]);
+            if (p) { d[DEFAULT_PARTS[i][0]] = p; any = true; }
+        }
+        return any ? d : null;
+    }
+
+    /* 把存着的旋钮拨到一本账上。只在类型对得上的时候才写——
+     * 设置是能被别的东西改坏的，一个错类型的值不该弄坏一本新账本。返回写了几项。 */
+    function applyDefaultsTo(part, target, defaults) {
+        if (!isObject(target) || !isObject(defaults) || !isObject(defaults[part])) return 0;
+        var f = defaultFields(part), n = 0, src = defaults[part];
+        for (var i = 0; i < f.length; i++) {
+            var v = cleanDefaultValue(src[f[i]]);
+            if (v === undefined) continue;
+            var cur = target[f[i]];
+            var same = isArray(cur) ? isArray(v) : (!isArray(v) && typeof cur === typeof v);
+            if (!same) continue;
+            target[f[i]] = isArray(v) ? v.slice(0) : v;
+            n++;
+        }
+        return n;
+    }
+
+    /* 账本刚创建时调用：有默认就套上 */
+    function seedDefaults(part, target) {
+        try {
+            var d = settings().defaults;
+            if (isObject(d)) applyDefaultsTo(part, target, d);
+        } catch (e) { }
+    }
+
+    var DEFAULT_WORDS = {
+        run_mode: { uniform: '均匀散落', smart: '智能调度', supervise: 'AI 监督' },
+        kind: { secret: '藏一个秘密', 'case': '查一桩案子' },
+        order_mode: { sequential: '按编译顺序', tiered: '分层洗牌', random: '纯随机' },
+        intensity: { gentle: '轻柔', standard: '标准', clear: '清晰' },
+        pilot: { pilot: '领航员翻页', clock: '轮钟翻页' },
+        link: { follow: '接着现场', fresh: '另起一段' },
+        level: { gentle: '缓坡', standard: '山路', steep: '绝壁' }
+    };
+    function word(field, v) { return (DEFAULT_WORDS[field] && DEFAULT_WORDS[field][v]) || String(v); }
+
+    /* 存着什么，用人话念出来 */
+    function defaultsSummary(d) {
+        var lines = [], p;
+        if (!isObject(d)) return lines;
+        if ((p = d.veil)) lines.push('帷幕沙漏：' + [word('kind', p.kind), word('run_mode', p.run_mode), '每 ' + p.interval + ' 轮一条', '共 ' + p.total_rounds + ' 轮', '力度' + word('intensity', p.intensity), p.author_mode ? '作者模式' : '盲玩'].join(' · '));
+        if ((p = d.act)) lines.push('星星点灯：' + [word('pilot', p.pilot), '每幕 ' + p.default_rounds + ' 轮' + (p.pilot === 'pilot' ? '封顶' : '')].join(' · '));
+        if ((p = d.step)) lines.push('剧情步骤：' + ['切成 ' + p.want + ' 步', '每步 ' + p.per_step + ' 轮', word('link', p.link)].join(' · '));
+        if ((p = d.rain)) lines.push('剧情雨：' + ['每 ' + p.every + ' 轮一场', (isArray(p.tones) && p.tones.length) ? ('勾了 ' + p.tones.length + ' 个口味签') : '口味随 God', p.dice ? '掷骰子定调子' : '', p.blind ? '盲淋' : ''].filter(function (x) { return !!x; }).join(' · '));
+        if ((p = d.bump)) lines.push('崎岖：' + [word('level', p.level), '每 ' + p.every + ' 轮看一眼'].join(' · '));
+        if ((p = d.dome)) lines.push('萤火之罩：' + ['每 ' + p.interval + ' 轮看一眼', p.case_on ? '藏一桩案子' : ''].filter(function (x) { return !!x; }).join(' · '));
+        return lines;
+    }
+
+    /* 「套到这个聊天」：正跑着的那几样不碰——跑到一半换间隔换模式，账就对不上了 */
+    function defaultsBusy(st) {
+        var busy = {};
+        if (!st) return busy;
+        if (st.status === 'lit') busy.veil = 1;
+        if (isObject(st.act_book) && st.act_book.locked) busy.act = 1;
+        if (isObject(st.step_book) && st.step_book.on) busy.step = 1;
+        if (isObject(st.rain_book) && st.rain_book.on) busy.rain = 1;
+        if (isObject(st.bump_book) && st.bump_book.on) busy.bump = 1;
+        if (isObject(st.mist_book) && st.mist_book.on) busy.dome = 1;
+        return busy;
+    }
+
+    function renderDefaults() {
+        var $host = $('#lcl2_defaults_state');
+        if (!$host.length) return;
+        var d = settings().defaults;
+        var lines = defaultsSummary(d);
+        $('#lcl2_defaults_clear, #lcl2_defaults_apply').prop('disabled', !lines.length);
+        $('#lcl2_defaults_save').prop('disabled', !story());
+        if (!lines.length) { $host.html('<div class="lcl2-dim">（还没存过。新聊天用的是小萤火出厂的配置。）</div>'); return; }
+        var html = '<div class="lcl2-dim">新聊天会这样开局：</div>';
+        for (var i = 0; i < lines.length; i++) html += '<div class="lcl2-def-line">' + esc(lines[i]) + '</div>';
+        $host.html(html);
+    }
+
+    /* ---- 快捷命令 ----
+     * 玩的时候最常点的那几下，以前得打开面板翻到那一页才点得到。
+     * 做成酒馆命令，就能绑到 Quick Reply 上——手机上一点就行。
+     * 每条命令做的事和面板上那颗按钮一模一样（走的是同一个函数），该拦的照样拦。 */
+    var LC_COMMANDS = [
+        ['lc-panel', '打开 / 关上小萤火面板', function () { togglePanel(); }],
+        ['lc-light', '帷幕沙漏：再来一束光（立即投放下一条线索）', function () { manualDispatch(null); }],
+        ['lc-act-next', '星星点灯：推进下一幕', function () { actNext(); }],
+        ['lc-step-next', '剧情步骤：下一步', function () { stepNext(); }],
+        ['lc-step-back', '剧情步骤：上一步', function () { stepBack(); }],
+        ['lc-rain', '剧情雨：现在下一场', function () { rainNow(); }],
+        ['lc-rain-skip', '剧情雨：这一场不要', function () { rainSkip(); }],
+        ['lc-bump', '崎岖：现在来一道', function () { bumpNow(); }],
+        ['lc-bump-skip', '崎岖：这一道不要', function () { bumpSkip(); }],
+        ['lc-dome', '萤火之罩：God 落一手', function () { domeAct(); }],
+        ['lc-dome-next', '萤火之罩：换一处', function () { mistNext(); }],
+        ['lc-dome-skip', '萤火之罩：这一手不要', function () { domeSkipEvent(); }],
+        ['lc-brief', '随身须知：带进下一轮', function () { fireBrief(); }],
+        ['lc-brief-off', '随身须知：立刻撤下', function () { clearBrief(); }]
+    ];
+    var slashReady = false;
+
+    function registerSlashCommands() {
+        var c;
+        try { c = ctx(); } catch (e) { return; }
+        var n = 0;
+        if (typeof c.registerSlashCommand === 'function') {
+            for (var i = 0; i < LC_COMMANDS.length; i++) {
+                try {
+                    (function (cmd) {
+                        c.registerSlashCommand(cmd[0], function () {
+                            try { cmd[2](); } catch (e) { toast('/' + cmd[0] + ' 没跑成：' + (e && e.message || e), 'error'); }
+                            return '';
+                        }, [], '— 小萤火 · ' + cmd[1], true, true);
+                    }(LC_COMMANDS[i]));
+                    n++;
+                } catch (e) { }
+            }
+        }
+        slashReady = n > 0;
+        if (slashReady) log('已注册 ' + n + ' 条快捷命令（/lc-…），可绑 Quick Reply。清单在面板「幕后 · 快捷命令」。');
+        else log('这个酒馆版本没有可用的命令注册口，请用面板上的按钮。');
+        try { renderCmds(); } catch (e) { }
+    }
+
+    function renderCmds() {
+        var $host = $('#lcl2_cmds');
+        if (!$host.length) return;
+        var html = slashReady ? '' : '<div class="lcl2-dim">（这个酒馆版本没注册上命令，下面这些暂时用不了。）</div>';
+        for (var i = 0; i < LC_COMMANDS.length; i++) {
+            html += '<div class="lcl2-cmd" role="button" data-cmd="/' + LC_COMMANDS[i][0] + '"><span class="lcl2-code">/' + LC_COMMANDS[i][0] + '</span><span class="lcl2-cmd-d">' + esc(LC_COMMANDS[i][1]) + '</span></div>';
+        }
+        $host.html(html);
+    }
+
+    /* ---- 诊断包 ----
+     * God 判得准不准、落的手合不合适，只有真模型能回答；不对了要来调提示词。
+     * 以前只能一张张截日志。诊断包把「调提示词要看的东西」打成一段文字：
+     * 版本、各页设置、此刻耳边、God 最近几次出手、日志尾巴、改过的提示词。
+     *
+     * 不带的东西（写死，不给开关）：
+     *   密钥 —— 只说填没填；地址只留主机名。
+     *   第一幕的秘密、禁词、线索原文 —— 只报字数 / 条数。
+     *   随身须知正文 —— 那是你亲手按下去的底牌。
+     *   罩里的案卷 —— 只报有没有、几条证据。
+     *   盲玩 / 盲淋下还没亮出来的东西。
+     * 最后整段再过一遍涂黑：凡是和秘密、案卷真相、须知连续五个字对得上的地方，
+     * 一律换成 █——日志里那句「撞上了秘密（……）」本身就带着一截秘密。 */
+    var DIAG_LOG_TAIL = 25;
+    var DIAG_PIECE_MAX = 1200;
+    var DIAG_TOTAL_MAX = 60000;
+    var DIAG_GRAM = 5;
+
+    function hostOf(url) {
+        var m = /^\s*(?:[a-z][a-z0-9+.-]*:\/\/)?([^\/\s?#]+)/i.exec(String(url || ''));
+        return m ? m[1].replace(/^[^@]*@/, '') : '';   // 地址里若夹了 user:pass@，一并去掉
+    }
+
+    function scrubSecrets(text, secrets) {
+        text = String(text == null ? '' : text);
+        var grams = Object.create(null), any = false, i, k;
+        for (k = 0; k < (secrets || []).length; k++) {
+            var flat = String(secrets[k] || '').replace(/\s+/g, '');
+            for (i = 0; i + DIAG_GRAM <= flat.length; i++) { grams[flat.substr(i, DIAG_GRAM)] = 1; any = true; }
+        }
+        if (!any) return text;
+        // 和秘密一样先把空白抽掉再比：秘密那句话被换行、空格隔开抄进来，照样认得出
+        var flatT = '', pos = [];
+        for (i = 0; i < text.length; i++) {
+            if (!/\s/.test(text.charAt(i))) { flatT += text.charAt(i); pos.push(i); }
+        }
+        var mask = {};
+        for (i = 0; i + DIAG_GRAM <= flatT.length; i++) {
+            if (grams[flatT.substr(i, DIAG_GRAM)] === 1) for (k = 0; k < DIAG_GRAM; k++) mask[pos[i + k]] = 1;
+        }
+        var out = '';
+        for (i = 0; i < text.length; i++) out += mask[i] === 1 ? '█' : text.charAt(i);
+        return out;
+    }
+
+    function clip(text, max) {
+        text = trim(text);
+        max = max || DIAG_PIECE_MAX;
+        return text.length > max ? (text.slice(0, max) + '…（后略 ' + (text.length - max) + ' 字）') : text;
+    }
+
+    function logTail(arr, n) {
+        var out = [];
+        if (!isArray(arr)) return out;
+        for (var i = Math.max(0, arr.length - n); i < arr.length; i++) {
+            var e = arr[i];
+            out.push(String(e && e.t || '').slice(11, 19) + ' ' + clip(e && e.msg != null ? e.msg : e, 400));
+        }
+        return out;
+    }
+
+    /* 纯函数：一份快照进，一段文字出。快照由 diagSnapshot() 从现场收集。 */
+    function diagText(snap) {
+        var L = [], st = snap.st, i, x;
+        function sec(title) { L.push(''); L.push('—— ' + title + ' ——'); }
+        L.push('【小萤火诊断包】v' + snap.version + ' · ' + snap.at);
+        L.push('（不含密钥、秘密、案卷、须知正文；和它们重合的字已涂黑成 █）');
+        L.push('总闸：' + (snap.on ? '合着' : '拉着') + ' · 当前页：' + snap.page + ' · 注入深度：' + snap.depth);
+        L.push('酒馆：' + [snap.caps.readback ? '注入口可读回' : '注入口读不回', snap.caps.deleted ? '有删楼事件' : '无删楼事件', snap.caps.genstart ? '有生成起飞事件' : '无生成起飞事件', snap.caps.slash ? '命令已注册' : '命令没注册上'].join(' · '));
+        if (snap.ua) L.push('浏览器：' + clip(snap.ua, 160));
+
+        sec('连接（密钥只说填没填）');
+        for (i = 0; i < snap.conns.length; i++) {
+            x = snap.conns[i];
+            L.push(x.name + '：' + (x.tavern ? '用酒馆当前连接' : (x.host ? (x.host + ' · ' + (x.model || '（没填模型）') + ' · 密钥' + (x.key ? '已填' : '没填')) : '（没填，' + (x.fallback || '空着') + '）')));
+        }
+
+        if (!st) { sec('这个聊天'); L.push('（没有打开聊天）'); return finish(); }
+
+        sec('帷幕沙漏');
+        var sent = 0, dropped = 0;
+        for (i = 0; i < st.clues.length; i++) { if (st.clues[i].dropped) dropped++; else if (st.clues[i].used) sent++; }
+        L.push('状态 ' + st.status + ' · ' + word('kind', st.config.kind) + ' · ' + word('run_mode', st.config.run_mode) + ' · ' + (st.config.author_mode ? '作者模式' : '盲玩')
+            + ' · 第 ' + st.clock.round + ' 轮 · 每 ' + st.config.interval + ' 轮一条');
+        L.push('秘密 ' + trim(st.hidden_secret).length + ' 字 · 禁词 ' + (st.banned_words || []).length + ' 个 · 线索 ' + st.clues.length + ' 条（已送 ' + sent + '，越过 ' + dropped + (st.clock.active_id ? '，台上 1' : '') + '）');
+
+        var ab = st.act_book;
+        if (isObject(ab) && isArray(ab.acts) && ab.acts.length) {
+            sec('星星点灯');
+            L.push((ab.locked ? (ab.finished ? '已演完' : '开演着') : '没开演') + ' · ' + word('pilot', ab.pilot) + ' · 共 ' + ab.acts.length + ' 幕 · 当前第 ' + (ab.current_idx + 1) + ' 幕 · 第 ' + ab.s_round + ' 轮');
+            if (isObject(ab.pilot_verdict)) L.push('领航员上一判：' + (ab.pilot_verdict.done ? 'DONE' : 'NOT_YET') + ' · ' + clip(ab.pilot_verdict.reason, 300));
+            for (i = 0; i < ab.acts.length; i++) {
+                x = ab.acts[i];
+                L.push((i === ab.current_idx ? '▶ ' : '  ') + (i + 1) + '. ' + clip(x.name, 60) + '｜演：' + clip(x.play, 300) + '｜不准：' + clip(x.forbid, 200) + '｜到位：' + clip(x.done, 120));
+            }
+        }
+        var sb = st.step_book;
+        if (isObject(sb) && isArray(sb.steps) && sb.steps.length) {
+            sec('剧情步骤');
+            L.push((sb.on ? '推进中' : (sb.finished ? '走完了' : '没开始')) + ' · 共 ' + sb.steps.length + ' 步 · 贴着第 ' + (sb.cursor + 1) + ' 步 · ' + word('link', sb.link));
+            L.push('想玩的：' + clip(sb.wish, 400));
+            for (i = 0; i < sb.steps.length; i++) L.push((sb.on && i === sb.cursor ? '▶ ' : '  ') + (i + 1) + '. ' + clip(sb.steps[i].name, 40) + '：' + clip(sb.steps[i].text, 300));
+        }
+        var rb = st.rain_book;
+        if (isObject(rb) && (rb.on || (isArray(rb.drops) && rb.drops.length))) {
+            sec('剧情雨');
+            L.push((rb.on ? '在下' : '停着') + ' · 每 ' + rb.every + ' 轮一场 · 第 ' + rb.s_round + ' 轮 · 勾了 ' + (rb.tones || []).length + ' 个签' + (rb.dice ? ' · 骰子' : '') + (rb.blind ? ' · 盲淋' : ''));
+            if (trim(rb.taste)) L.push('玩家写给 God 的：' + clip(rb.taste, 400));
+            var hideRain = !!rb.blind;
+            if (rb.active) L.push('台上：' + ((hideRain && !rb.used) ? '有一场（盲淋，还没落下，不外带）' : ('「' + rb.active.name + '」〔' + (rb.active.tone || '') + '〕' + clip(rb.active.text, 500) + (rb.used ? '（已落过）' : '（还没落）'))));
+            if (rb.planned) L.push('备着：' + (hideRain ? '有一场（盲淋，不外带）' : ('「' + rb.planned.drop.name + '」' + clip(rb.planned.drop.text, 500))));
+            var drops = isArray(rb.drops) ? rb.drops : [];
+            for (i = Math.max(0, drops.length - 5); i < drops.length; i++) {
+                x = drops[i];
+                L.push('第 ' + x.round + ' 轮 · 「' + x.name + '」〔' + (x.tone || '') + '〕' + clip(x.text, 500) + (trim(x.seed) ? '｜后手：' + clip(x.seed, 200) : ''));
+            }
+        }
+        var bb = st.bump_book;
+        if (isObject(bb) && (bb.on || (isArray(bb.bumps) && bb.bumps.length))) {
+            sec('崎岖');
+            L.push((bb.on ? '在山路上' : '走平路') + ' · ' + word('level', bb.level) + ' · 每 ' + bb.every + ' 轮看一眼 · 第 ' + bb.s_round + ' 轮');
+            if (trim(bb.note)) L.push('玩家写给 God 的：' + clip(bb.note, 400));
+            if (isObject(bb.last_look)) L.push('God 上一眼（第 ' + bb.last_look.round + ' 轮）：' + (bb.last_look.pass ? '放行' : '出坎') + ' · ' + clip(bb.last_look.note, 400));
+            if (bb.active) L.push('立着：「' + bb.active.name + '」' + clip(bb.active.text, 500) + (bb.used ? '（已立过）' : '（还没立）'));
+            var bumps = isArray(bb.bumps) ? bb.bumps : [];
+            for (i = Math.max(0, bumps.length - 5); i < bumps.length; i++) {
+                x = bumps[i];
+                L.push('第 ' + x.round + ' 轮 · 「' + x.name + '」' + clip(x.text, 500) + '｜为什么出：' + clip(x.why, 200) + '｜怎样算过：' + clip(x.price, 200));
+            }
+        }
+        var mb = st.mist_book;
+        if (isObject(mb) && (mb.on || (isArray(mb.scenes) && mb.scenes.length))) {
+            sec('萤火之罩');
+            L.push((mb.on ? '罩开着' : '罩收着') + ' · 每 ' + mb.interval + ' 轮看一眼 · 第 ' + mb.s_round + ' 轮 · 走过 ' + mb.scenes.length + ' 处 · 落过 ' + (mb.events || []).length + ' 手');
+            if (mb.case_on) L.push('案卷：' + (isObject(mb.casefile) ? ('有（证据 ' + ((mb.casefile.evidence || []).length) + ' 条' + (mb.case_revealed ? '，已揭底' : '，没揭底') + '；内容不外带）') : '还没编'));
+            if (trim(mb.premise)) L.push('世界底稿：' + clip(mb.premise, 600));
+            var cur = (mb.current_idx >= 0) ? mb.scenes[mb.current_idx] : null;
+            if (cur) L.push('此刻所在：「' + cur.name + '」｜环境：' + clip(cur.env, 300) + '｜在场：' + clip(cur.cast, 200) + '｜规矩：' + clip(cur.rules, 300) + '｜出口：' + clip(cur.exit, 200));
+            if (mb.event) L.push('台上这一手：〔' + mb.event.kind + '〕「' + mb.event.name + '」' + clip(mb.event.text, 500) + (mb.event_used ? '（已落过）' : '（还没落）'));
+            if (mb.planned) L.push('备着：' + (mb.planned.scene ? ('换到「' + mb.planned.scene.name + '」') : (mb.planned.event ? ('〔' + mb.planned.event.kind + '〕「' + mb.planned.event.name + '」' + clip(mb.planned.event.text, 400)) : '')));
+            var evs = isArray(mb.events) ? mb.events : [];
+            for (i = Math.max(0, evs.length - 6); i < evs.length; i++) {
+                x = evs[i];
+                L.push('第 ' + x.round + ' 轮 · ' + (x.scene || '') + ' · 〔' + x.kind + '〕「' + x.name + '」' + clip(x.text, 400));
+            }
+        }
+
+        sec('演员此刻耳边');
+        var anyAir = false;
+        for (i = 0; i < snap.air.length; i++) {
+            x = snap.air[i];
+            if (!x.on) continue;
+            anyAir = true;
+            L.push('〔' + x.name + ' · 深度 ' + x.depth + '〕');
+            L.push(x.redact ? ('（' + x.redact + '）') : clip(x.text, 2500));
+        }
+        if (!anyAir) L.push('（什么都没挂）');
+
+        sec('提示词');
+        L.push('在用：' + (snap.preset.name || '内置'));
+        if (!snap.preset.changed.length) L.push('（没有改过的格子）');
+        for (i = 0; i < snap.preset.changed.length; i++) {
+            L.push('〔改过：' + snap.preset.changed[i].title + '〕');
+            L.push(clip(snap.preset.changed[i].text, 4000));
+        }
+
+        if (snap.usage.length) {
+            sec('小萤火自己调了几次');
+            for (i = 0; i < snap.usage.length; i++) {
+                x = snap.usage[i];
+                L.push(x.role + '：' + x.n + ' 次' + (x.fail ? '（' + x.fail + ' 次失败）' : '') + ' · 发 ' + x.sent + ' 字 · 收 ' + x.got + ' 字');
+            }
+        }
+
+        var logs = [['帷幕日志', st.log], ['星灯日志', isObject(ab) ? ab.ledger : null], ['迷雾山雨日志', st.sky_ledger], ['罩内日志', isObject(mb) ? mb.ledger : null]];
+        for (i = 0; i < logs.length; i++) {
+            var tail = logTail(logs[i][1], DIAG_LOG_TAIL);
+            if (!tail.length) continue;
+            sec(logs[i][0] + '（最近 ' + tail.length + ' 条，旧 → 新）');
+            for (var j = 0; j < tail.length; j++) L.push(tail[j]);
+        }
+        return finish();
+
+        function finish() {
+            var text = scrubSecrets(L.join('\n'), snap.secrets);
+            if (text.length > DIAG_TOTAL_MAX) text = text.slice(0, DIAG_TOTAL_MAX) + '\n…（太长，后面截掉了）';
+            return text;
+        }
+    }
+
+    /* 从现场收集快照。所有「不该带出去」的判断都在这里和 diagText 里做完，外面拿到的已经是能贴出去的字。 */
+    function diagSnapshot() {
+        var s = settings(), st = story(), c = null, t = {};
+        try { c = ctx(); t = c.eventTypes || c.event_types || {}; } catch (e) { }
+        var conns = [], defs = [
+            ['编译（帷幕沙漏）', 'api', '', !!s.use_tavern],
+            ['调度员 / God（帷幕沙漏）', 'api2', '复用编译连接', false],
+            ['切星（星星点灯）', 'act_api', '', !!(s.act_api && s.act_api.use_tavern)],
+            ['领航员（星星点灯）', 'api3', '复用切星连接', false],
+            ['God（迷雾山雨）', 'mist_api', '', false],
+            ['God（萤火之罩）', 'dome_api', '', false]
+        ];
+        for (var i = 0; i < defs.length; i++) {
+            var p = isObject(s[defs[i][1]]) ? s[defs[i][1]] : {};
+            conns.push({ name: defs[i][0], host: hostOf(p.url), model: trim(p.model), key: !!trim(p.key), tavern: defs[i][3], fallback: defs[i][2] });
+        }
+        var air = [], rows = onAirRows(st);
+        for (i = 0; i < rows.length; i++) {
+            var r = rows[i], redact = '';
+            if (r.hidden) redact = '盲玩 / 盲淋：有一段挂着，不外带';
+            else if (r.name === '随身须知' && r.on) redact = '须知正文不外带，' + trim(r.text).length + ' 字';
+            air.push({ name: r.name, depth: r.depth, on: r.on, text: redact ? '' : r.text, redact: redact });
+        }
+        var preset = { name: '', changed: [] };
+        try {
+            var eff = activePresetFor(st);
+            if (eff) {
+                preset.name = eff.name;
+                for (i = 0; i < PROMPT_SLOT_META.length; i++) {
+                    var key = PROMPT_SLOT_META[i].key;
+                    if (typeof eff[key] === 'string' && trim(eff[key]) !== trim(BUILTIN_PROMPTS[key])) preset.changed.push({ title: PROMPT_SLOT_META[i].title, text: eff[key] });
+                }
+            }
+        } catch (e) { }
+        var secrets = [];
+        if (st) {
+            secrets.push(st.hidden_secret);
+            if (isObject(st.act_book)) secrets.push(st.act_book.brief);
+            var mb = st.mist_book;
+            if (isObject(mb) && isObject(mb.casefile)) {
+                secrets.push(mb.casefile.truth);
+                secrets.push(mb.casefile.oneline);
+                var evd = mb.casefile.evidence;
+                // 没发出去的证据也是案卷的一部分：发过的那些已经是演员看得见的了，照旧涂黑也无妨
+                if (isArray(evd)) for (i = 0; i < evd.length; i++) secrets.push(isObject(evd[i]) ? evd[i].text : evd[i]);
+            }
+        }
+        return {
+            version: VERSION, at: nowIso(), ua: (typeof navigator !== 'undefined' && navigator.userAgent) || '',
+            on: isOn(), page: s.page || 'veil', depth: s.depth,
+            caps: { readback: !!(c && isObject(c.extensionPrompts)), deleted: !!t.MESSAGE_DELETED, genstart: !!t.GENERATION_STARTED, slash: slashReady },
+            conns: conns, st: st, air: air, preset: preset, usage: usageRows(st), secrets: secrets
+        };
+    }
+
+    function bindKitEvents($root) {
+        // 删楼提示上的三个新键
+        function after(which) {
+            if (!floorNote) return;
+            floorNote[which] = null;
+            if (!floorNote.veil && !floorNote.step && !floorNote.rain && !floorNote.bump && !floorNote.dome) floorNote = null;
+            renderFloorNote();
+        }
+        $root.on('click', '.lcl2-note-rain', function () { rainRedo(); after('rain'); });
+        $root.on('click', '.lcl2-note-bump', function () { bumpRedo(); after('bump'); });
+        $root.on('click', '.lcl2-note-dome', function () { domeRedo(); after('dome'); });
+
+        // 开局默认
+        $root.on('click', '#lcl2_defaults_save', function () {
+            var st = story();
+            if (!st) return toast('请先打开一个聊天', 'warning');
+            // 让几本账都在（没开过那一页的话账本还没建）：建出来才有旋钮可存
+            try { actBook(); stepBook(); rainBook(); bumpBook(); mistBook(); } catch (e) { }
+            var d = defaultsFrom(st);
+            if (!d) return toast('这个聊天里没有可存的配置', 'warning');
+            var s = settings();
+            if (isObject(s.defaults) && !window.confirm('已经存过一份默认，用这个聊天的配置覆盖它？')) return;
+            s.defaults = d;
+            saveSettings();
+            renderDefaults();
+            toast('存好了。之后新开的聊天会这样开局（只带旋钮，不带秘密、大纲、底稿）', 'success');
+        });
+        $root.on('click', '#lcl2_defaults_clear', function () {
+            if (!window.confirm('清掉存着的默认？新聊天会回到出厂配置。已经开过的聊天不受影响。')) return;
+            settings().defaults = null;
+            saveSettings();
+            renderDefaults();
+        });
+        $root.on('click', '#lcl2_defaults_apply', function () {
+            var st = story(), d = settings().defaults;
+            if (!st) return toast('请先打开一个聊天', 'warning');
+            if (!isObject(d)) return;
+            try { actBook(); stepBook(); rainBook(); bumpBook(); mistBook(); } catch (e) { }
+            var busy = defaultsBusy(st), done = [], skipped = [];
+            var target = { veil: st.config, act: st.act_book, step: st.step_book, rain: st.rain_book, bump: st.bump_book, dome: st.mist_book };
+            for (var i = 0; i < DEFAULT_PARTS.length; i++) {
+                var part = DEFAULT_PARTS[i][0];
+                if (!isObject(d[part])) continue;
+                if (busy[part]) { skipped.push(DEFAULT_PARTS[i][1]); continue; }
+                if (applyDefaultsTo(part, target[part], d)) done.push(DEFAULT_PARTS[i][1]);
+            }
+            saveStory();
+            renderPanel();
+            if (!done.length && !skipped.length) return toast('没有可套的', 'info');
+            toast((done.length ? '已套到：' + done.join('、') : '一样都没套') + (skipped.length ? '。正跑着的没动：' + skipped.join('、') : ''), skipped.length ? 'warning' : 'success');
+        });
+
+        // 快捷命令：点一行，复制那条命令
+        $root.on('click', '.lcl2-cmd', function () {
+            var cmd = String($(this).attr('data-cmd') || '');
+            if (!cmd) return;
+            copyText(cmd).then(function () { toast('已复制 ' + cmd + '，粘到 Quick Reply 里就能用', 'success'); },
+                function () { toast('这个浏览器不让自动复制，手动记一下：' + cmd, 'warning'); });
+        });
+
+        // 诊断包
+        $root.on('click', '#lcl2_diag_copy', function () {
+            var text;
+            try { text = diagText(diagSnapshot()); }
+            catch (e) { return toast('诊断包没打成：' + (e && e.message || e), 'error'); }
+            $('#lcl2_diag_text').val(text);
+            copyText(text).then(function () { toast('诊断包已复制（' + text.length + ' 字）。贴给帮你调的人就行；下面的框里能看到里面有什么', 'success'); },
+                function () { toast('这个浏览器不让自动复制——内容在下面的框里，全选复制带走', 'warning'); });
+        });
+    }
+
+    /* ================================================================
      * 9. 启动
      * ================================================================ */
 
@@ -9256,6 +9877,7 @@
         if (!$('#' + PANEL_ID).length) {
             $body.append(panelHtml());
             bindPanelEvents();
+            renderCmds();
             applyUiMemory();
         }
         makeFloater();
@@ -9338,22 +9960,6 @@
     /* Slash command：让用户能把「随身须知」绑成 Quick Reply，
      * 在发送消息前一键带上——那正是她信息最全的时刻。
      * 注册失败不影响插件其余部分，面板上有等效按钮兜底。 */
-    function registerSlashCommands() {
-        var c;
-        try { c = ctx(); } catch (e) { return; }
-        try {
-            if (typeof c.registerSlashCommand === 'function') {
-                c.registerSlashCommand('lc-brief', function () { fireBrief(); return ''; },
-                    [], '— 小萤火：把「随身须知」带进下一轮', true, true);
-                c.registerSlashCommand('lc-brief-off', function () { clearBrief(); return ''; },
-                    [], '— 小萤火：立刻撤下随身须知', true, true);
-                log('已注册命令 /lc-brief 与 /lc-brief-off，可绑 Quick Reply。');
-                return;
-            }
-        } catch (e) { }
-        log('这个酒馆版本没有可用的命令注册口，随身须知请用面板上的按钮。');
-    }
-
     function bindChatEvents() {
         var c = ctx();
         var ev = c.eventSource;

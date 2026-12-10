@@ -28,7 +28,7 @@ var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMa
   'rainPresets', 'findRainPreset', 'rainPicks', 'rainAllPicks', 'rainRoll', 'rainPickNames', 'rainPresetNameTaken', 'addRainPreset', 'removeRainPreset',
   'blankRainBook', 'rainEvery', 'rainDropText', 'rainLeak', 'rainInjectActive', 'rainGatherMaterials', 'rainReadLine', 'rainUserPrompt',
   'looseRainFields', 'parseRainDrop', 'retireDrop', 'stageDrop', 'askRainGod', 'rainStart', 'rainNow', 'rainSkip', 'rainStop', 'rainReset',
-  'rainOnUserMessage', 'rainOnAiMessage', 'rainOnChatChanged', 'domeOn'];
+  'rainOnUserMessage', 'rainOnAiMessage', 'rainOnChatChanged', 'domeOn', 'redoPeek', 'redoSlot', 'rainRedo'];
 var code = ['RAIN_DEFAULT_EVERY', 'RAIN_TEXT_MAX', 'RAIN_KEEP', 'RAIN_TONE_GROUPS', 'RAIN_TONES', 'RAIN_TONE_TEXT', 'RAIN_LIMITS', 'RAIN_TRAILER', 'RAIN_PRESET_MAX', 'RAIN_PRESET_NAME_MAX', 'RAIN_PRESET_TEXT_MAX'].map(grabVar).join('\n') + '\n' + fns.map(grab).join('\n');
 
 var logs = [], toasts = [], injected = '', apiCalls = [], apiReply, chatTok = 'A', on = true, secret = '';
@@ -494,6 +494,28 @@ run().then(function () {
   rainReset();
   var nb = storyObj.rain_book;
   eq([nb.drops.length, nb.on, nb.taste, nb.tones, nb.every, nb.epoch > ep], [0, false, '留着', ['搞笑'], 2, true], '清空雨迹：雨停，口味与间隔保留');
+
+  // 删楼后重下（v3.19）：这一场落下的那一轮被删了——账上记着「落过」，正文里却没有这件事了
+  on = true; rainFlight = null; storyObj = { rain_book: null };
+  book = blankRainBook(); book.on = true; book.every = 99; book.s_round = 3; logs = []; toasts = []; injected = '';
+  stageDrop(book, { id: 'r1', name: '债主上门', tone: '狗血', text: '有人挺着肚子敲门', seed: '她说孩子是他的' }, '', 4);
+  rainOnUserMessage(); rainOnAiMessage();
+  eq([book.active.name, book.used], ['债主上门', true], '这一场随回复落下了');
+  rainRedo();
+  eq([book.active.name, book.used, book.drops.length, injected.indexOf('有人挺着肚子敲门') >= 0, /重下一次/.test(logs[logs.length - 1])], ['债主上门', false, 0, true, true], '重下：当它没落过，还贴在耳边，日志留痕');
+  rainOnUserMessage();
+  eq([book.active && book.active.name, book.drops.length, injected.indexOf('有人挺着肚子敲门') >= 0], ['债主上门', 0, true], '删掉重发的那一条：不退场、不记账，雨还贴着');
+  rainOnAiMessage(); rainOnUserMessage();
+  eq([book.active, book.drops.length, book.drops[0].name, injected], [null, 1, '债主上门', ''], '这回真随回复落过了才记进雨迹，只记一次');
+  rainRedo();
+  eq([book.active.name, book.used, book.drops.length, injected.indexOf('有人挺着肚子敲门') >= 0, book.active.seed], ['债主上门', false, 0, true, '她说孩子是他的'], '已经记进雨迹的那一场：请回台上，从雨迹里划掉，后手还在');
+  toasts = []; rainRedo();
+  eq([/没有可以重下/.test(toasts[0]), book.active.name], [true, '债主上门'], '台上那场还没落过：没什么可重下的，原样不动');
+  book.used = true; storyObj.mist_book = { on: true }; toasts = [];
+  rainRedo();
+  eq([book.used, /罩开着/.test(toasts[0])], [true, true], '萤火之罩开着：雨歇着，不重下');
+  storyObj.mist_book = null; book.on = false; toasts = []; rainRedo();
+  eq([book.used, /雨没在下/.test(toasts[0])], [true, true], '雨停着：不重下');
 
   console.log(fails ? ('\n' + fails + ' FAILED') : '\nALL PASS');
   process.exit(fails ? 1 : 0);

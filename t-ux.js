@@ -17,7 +17,22 @@ var fns = ['trim', 'clamp', 'isObject', 'isArray', 'uid', 'nowIso', 'forbidLeakC
   'containsBanned', 'hasResidualMacro', 'overlapsSecret', 'vetClues', 'blankStory', 'blankVerdict',
   'guideSteps', 'putBack', 'strList', 'oneOf', 'packBoard', 'unpackBoard', 'importBoard', 'copyConnProfile',
   'noteAlert', 'liveAlert', 'floaterState',
-  'onAirRows', 'tally', 'usageRole', 'usageRows', 'kchars', 'floorNoteFor', 'isRegenDelete', 'isContinueWish', 'stepContinueWish'];
+  'onAirRows', 'tally', 'usageRole', 'usageRows', 'kchars', 'floorNoteFor', 'isRegenDelete', 'isContinueWish', 'stepContinueWish',
+  'redoPeek', 'redoSlot', 'domeRedoPeek',
+  'defaultFields', 'cleanDefaultValue', 'pickDefaults', 'defaultsFrom', 'applyDefaultsTo', 'word', 'defaultsSummary', 'defaultsBusy',
+  'hostOf', 'scrubSecrets', 'clip', 'logTail', 'diagText'];
+// 顶层的表（var X = [ … ]; / var X = { … };）按缩进整块抠出来
+function grabVar(name) {
+  var lines = src.split('\n');
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].indexOf('    var ' + name + ' = ') === 0) {
+      if (/;\s*$/.test(lines[i])) return lines[i];
+      for (var k = i + 1; k < lines.length; k++) if (/^    [\]}];\s*$/.test(lines[k])) return lines.slice(i, k + 1).join('\n');
+    }
+  }
+  throw new Error('no var ' + name);
+}
+var kitVars = ['DEFAULT_PARTS', 'DEFAULT_WORDS', 'DIAG_LOG_TAIL', 'DIAG_PIECE_MAX', 'DIAG_TOTAL_MAX', 'DIAG_GRAM'].map(grabVar).join('\n');
 var REGEN_WINDOW_MS = 5000;
 var PROSE_LEAK_WINDOW = 8, SECRET_OVERLAP_WINDOW = 12, CONTINUE_MARK = '【续】';
 var INJECT_KEY = 'k_clue', INJECT_KEY_ACT = 'k_act', INJECT_KEY_BRIEF = 'k_brief', INJECT_KEY_MIST = 'k_mist', INJECT_KEY_STEP = 'k_step', INJECT_KEY_RAIN = 'k_rain', INJECT_KEY_BUMP = 'k_bump';
@@ -70,7 +85,7 @@ function renderActPanel() { renders++; }
 function renderAlerts() {}
 function syncFloater() {}
 var now = 1000000; var realNow = Date.now; Date.now = function () { return now; };
-eval(fns.map(grab).join('\n'));
+eval(kitVars + '\n' + fns.map(grab).join('\n'));
 
 var fails = 0;
 function eq(a, b, msg) { if (JSON.stringify(a) !== JSON.stringify(b)) { fails++; console.log('✗', msg, '\n   got', JSON.stringify(a), '\n   want', JSON.stringify(b)); } else console.log('✓', msg); }
@@ -374,12 +389,45 @@ delete air[INJECT_KEY_RAIN]; delete st.rain_book;
 st = freshStory(); eq(floorNoteFor(st), null, '什么都没跑：删楼不打扰');
 eq(floorNoteFor(null), null, '没开聊天：不打扰');
 st.status = 'lit'; st.clock = { round: 0 }; eq(floorNoteFor(st), null, '刚点亮还在第 0 轮：没什么可退');
-st.clock.round = 5; eq(floorNoteFor(st), { veil: true, step: false }, '线索在走：问要不要回拨');
-st.step_book = { on: true, cursor: 0 }; eq(floorNoteFor(st), { veil: true, step: false }, '步骤还在第一步：没有上一步可退');
-st.step_book.cursor = 2; eq(floorNoteFor(st), { veil: true, step: true }, '两样都在走：两个都问');
-st.status = 'compiled'; eq(floorNoteFor(st), { veil: false, step: true }, '只有步骤在走：只问步骤');
+function note(veil, step, rain, bump, dome) { return { veil: !!veil, step: !!step, rain: rain || null, bump: bump || null, dome: dome || null }; }
+st.clock.round = 5; eq(floorNoteFor(st), note(1, 0), '线索在走：问要不要回拨');
+st.step_book = { on: true, cursor: 0 }; eq(floorNoteFor(st), note(1, 0), '步骤还在第一步：没有上一步可退');
+st.step_book.cursor = 2; eq(floorNoteFor(st), note(1, 1), '两样都在走：两个都问');
+st.status = 'compiled'; eq(floorNoteFor(st), note(0, 1), '只有步骤在走：只问步骤');
 st.step_book.on = false; eq(floorNoteFor(st), null, '步骤停了：不问');
-st.act_book = { locked: true }; st.mist_book = { on: true }; eq(floorNoteFor(st), null, '幕本和雾林只是轮数多记一轮，不丢东西：不打扰');
+st.act_book = { locked: true }; st.mist_book = { on: true, scenes: [], events: [], current_idx: -1 }; eq(floorNoteFor(st), null, '幕本只是轮数多记一轮；罩里没落过手：不打扰');
+
+// 9b. 删楼提示跟上雨、坎和罩（v3.19）——它们都占一个回复位，删掉那一轮重发，账上记着「落过」，正文里却没有这件事了
+function slot(active, used, list) { return { a: active || null, u: !!used, l: list || [] }; }
+var bk = slot({ name: '台上的' }, false, [{ name: '旧的' }]);
+eq([redoPeek(bk, 'a', 'u', 'l'), redoSlot(bk, 'a', 'u', 'l')], [null, null], '台上那场还没落过：没什么可重来的，账上的旧场不动');
+eq(bk.l.length, 1, '也没有把旧的那场拽回来');
+bk = slot({ name: '台上的' }, true, [{ name: '旧的' }]);
+eq(redoPeek(bk, 'a', 'u', 'l').name, '台上的', '台上那场已经随被删的回复落过：重来的是它');
+eq([redoSlot(bk, 'a', 'u', 'l').name, bk.u, bk.a.name, bk.l.length], ['台上的', false, '台上的', 1], '当它没落过：原地不动，只把「落过」拨回去');
+bk = slot(null, false, [{ name: '更早' }, { name: '最近' }]);
+eq(redoPeek(bk, 'a', 'u', 'l').name, '最近', '台上空着：重来的是最近记进账的那一场');
+eq([bk.l.length, bk.a], [2, null], 'peek 只看不动');
+eq([redoSlot(bk, 'a', 'u', 'l').name, bk.a.name, bk.u, bk.l.length, bk.l[0].name], ['最近', '最近', false, 1, '更早'], '请回台上，从账上划掉，更早的不动');
+eq([redoSlot(slot(null, false, []), 'a', 'u', 'l'), redoPeek(null, 'a', 'u', 'l')], [null, null], '账是空的 / 账本都没有：没有可重来的');
+
+st = freshStory(); st.clock = { round: 0 };
+st.rain_book = { on: true, active: { name: '债主上门' }, used: true, drops: [] };
+eq(floorNoteFor(st), note(0, 0, '债主上门'), '雨在下、这一场落过：问要不要重下，按钮上写着是哪一场');
+st.rain_book.used = false; eq(floorNoteFor(st), null, '这一场还没落：不问');
+st.rain_book = { on: true, active: null, used: false, drops: [{ name: '第一场' }, { name: '认错了人' }] };
+eq(floorNoteFor(st).rain, '认错了人', '台上空着：问的是最近落过的那一场');
+st.rain_book.on = false; eq(floorNoteFor(st), null, '雨停着：不问');
+st.rain_book.on = true; st.bump_book = { on: true, active: { name: '  ' }, used: true, bumps: [] };
+eq(floorNoteFor(st), note(0, 0, '认错了人', '这一道'), '雨和坎都在：两个都问；没名字的坎给个叫法');
+st.mist_book = { on: true, current_idx: 0, scenes: [{ name: '夜班列车' }], event: null, event_used: false, events: [{ name: '车票', kind: '线索', scene: '夜班列车' }] };
+eq(floorNoteFor(st), note(0, 0, null, null, '车票'), '罩开着：雨和坎歇着不问，只问罩里那一手');
+st.mist_book.events[0].scene = '白色候车厅';
+eq(floorNoteFor(st), null, '上一手是在上一处落的，已经换了地方：不请回来');
+st.mist_book.event = { name: '停电', kind: '变故', scene: '夜班列车' }; st.mist_book.event_used = true;
+eq(floorNoteFor(st).dome, '停电', '台上那一手落过了：问它（不管它记的是哪一处）');
+st.mist_book.on = false; st.mist_book.event = null;
+eq([floorNoteFor(st).rain, floorNoteFor(st).dome], ['认错了人', null], '收罩之后：雨和坎回来，罩不问');
 
 // 酒馆的「重新生成」也会发删楼事件（先删上一条回复再重写）——那不是玩家在删楼
 eq([isRegenDelete(1000, 1000), isRegenDelete(1000, 1400), isRegenDelete(1000, 5999)], [true, true, true], '重新生成起飞后紧跟着的删楼：算它自己的');
@@ -394,6 +442,102 @@ var w2 = stepContinueWish(sb);
 eq([w2.indexOf('【续】', 1) < 0, w2.indexOf('「男女主去登山」') > 0, w2.indexOf('下山 → 客栈') > 0, w2.indexOf('山脚') < 0], [true, true, true, true], '一续再续：不把上一句「续」套进去，只列刚演完的这一段');
 eq(isContinueWish(stepContinueWish({ wish: '【续】上一句', steps: [] })) && stepContinueWish({ wish: '【续】上一句', steps: [] }).indexOf('上一段戏') > 0, true, '找不到亲手写的那句：就说「上一段戏」');
 eq([isContinueWish('男女主去登山'), isContinueWish(''), isContinueWish(null)], [false, false, false], '普通愿望不被认成续写');
+
+// 12. 开局默认（v3.19）：只存旋钮，不存内容
+var full = { status: 'lit', hidden_secret: '绝密', banned_words: ['禁'], clues: [{ text: 'x' }],
+  config: { run_mode: 'smart', kind: 'case', order_mode: 'tiered', intensity: 'clear', interval: 7, total_rounds: 80, clue_count: 12, author_mode: false, prompt_preset: 'p1' },
+  act_book: { pilot: 'clock', default_rounds: 6, pilot_min: 2, outline: '大纲', acts: [{ name: 'a' }], locked: true },
+  step_book: { want: 4, per_step: 2, link: 'fresh', wish: '想玩的', steps: [{ text: 't' }], on: false },
+  rain_book: { tones: ['狗血', 'own_1'], every: 2, blind: true, dice: true, taste: '写给 God 的', drops: [{ name: 'd' }], on: true },
+  bump_book: { level: 'steep', every: 3, note: '别动猫', bumps: [], on: false },
+  mist_book: { interval: 5, case_on: true, premise: '底稿', casefile: { truth: '真相' }, scenes: [], on: false } };
+var dflt = defaultsFrom(full);
+eq(Object.keys(dflt).sort(), ['act', 'bump', 'dome', 'rain', 'step', 'veil'], '六本账都抽到了');
+eq([dflt.veil.run_mode, dflt.veil.interval, dflt.veil.author_mode, dflt.act.pilot, dflt.step.link, dflt.rain.tones, dflt.rain.dice, dflt.bump.level, dflt.dome.case_on],
+  ['smart', 7, false, 'clock', 'fresh', ['狗血', 'own_1'], true, 'steep', true], '旋钮都在');
+var dump = JSON.stringify(dflt);
+eq(['绝密', '大纲', '想玩的', '写给 God 的', '别动猫', '底稿', '真相', 'p1', '禁'].filter(function (w) { return dump.indexOf(w) >= 0; }), [], '秘密、禁词、大纲、想玩的、写给 God 的话、底稿、案卷、提示词预设：一个字不带');
+dflt.rain.tones.push('改了'); eq(full.rain_book.tones.length, 2, '存的是副本，改它不动原来的账本');
+eq(defaultsFrom(null), null, '没开聊天：没东西可存');
+eq(defaultsFrom({ config: {} }), null, '什么旋钮都没有：不存一个空壳');
+
+var blankRain = { tones: [], every: 3, blind: false, dice: false, taste: '', drops: [], on: false };
+eq(applyDefaultsTo('rain', blankRain, defaultsFrom(full)), 4, '套到一本新账上：四个旋钮');
+eq([blankRain.tones, blankRain.every, blankRain.blind, blankRain.dice, blankRain.taste, blankRain.on], [['狗血', 'own_1'], 2, true, true, '', false], '旋钮拨过去了；内容和「开没开」不碰');
+blankRain.tones.push('x'); eq(defaultsFrom(full).rain.tones.length, 2, '套过去的也是副本');
+var blankCfg = { run_mode: 'uniform', kind: 'secret', order_mode: 'sequential', intensity: 'standard', interval: 10, total_rounds: 100, clue_count: 10, author_mode: true, prompt_preset: '' };
+applyDefaultsTo('veil', blankCfg, defaultsFrom(full));
+eq([blankCfg.run_mode, blankCfg.interval, blankCfg.clue_count, blankCfg.author_mode, blankCfg.prompt_preset], ['smart', 7, 12, false, ''], '第一幕的配置套上了，提示词预设不跟');
+// 设置是能被改坏的：错类型的值不该弄坏一本新账本
+var bad = { rain: { tones: 'oops', every: '3', blind: 1, dice: null, evil: 'x' }, bump: { level: { a: 1 }, every: NaN } };
+var r2 = { tones: [], every: 3, blind: false, dice: false }, b2 = { level: 'standard', every: 1 };
+eq([applyDefaultsTo('rain', r2, bad), applyDefaultsTo('bump', b2, bad), r2, b2], [0, 0, { tones: [], every: 3, blind: false, dice: false }, { level: 'standard', every: 1 }], '错类型的一样都不写，不认识的字段不带');
+eq([applyDefaultsTo('rain', r2, null), applyDefaultsTo('nope', r2, dflt), applyDefaultsTo('rain', null, dflt)], [0, 0, 0], '没存过 / 不认识的账 / 没有账本：不动');
+eq(cleanDefaultValue(['a', 1, null, 'b', {}]), ['a', 'b'], '口味签只留字符串');
+
+var sum = defaultsSummary(defaultsFrom(full));
+eq([sum.length, /查一桩案子 · 智能调度 · 每 7 轮一条 · 共 80 轮 · 力度清晰 · 盲玩/.test(sum[0]), /轮钟翻页/.test(sum[1]), /另起一段/.test(sum[2]), /每 2 轮一场 · 勾了 2 个口味签 · 掷骰子定调子 · 盲淋/.test(sum[3]), /绝壁 · 每 3 轮看一眼/.test(sum[4]), /每 5 轮看一眼 · 藏一桩案子/.test(sum[5])],
+  [6, true, true, true, true, true, true], '存着什么，用人话念得出来');
+eq(defaultsSummary(null), [], '没存过：没话可念');
+eq(defaultsBusy(full), { veil: 1, act: 1, rain: 1 }, '「套到这个聊天」：正点亮 / 开演 / 下着雨的那几样不碰');
+eq(defaultsBusy(null), {}, '没开聊天：没有在跑的');
+
+// 13. 诊断包（v3.19）：能贴出去的字
+eq([hostOf('https://api2.example.com/v1'), hostOf('api.example.com/v1/chat'), hostOf('https://user:sk-123@relay.example.com:8443/v1?key=abc'), hostOf(''), hostOf(null)],
+  ['api2.example.com', 'api.example.com', 'relay.example.com:8443', '', ''], '地址只留主机名：路径、查询串、夹在里面的账号密码都不留');
+eq(scrubSecrets('日志：撞上了第一幕的秘密（顶替了沈家小姐），已拦下。', ['她其实是狐狸精，顶替了沈家小姐的身份']), '日志：撞上了第一幕的秘密（███████），已拦下。', '和秘密连续五个字对得上的地方涂黑');
+eq(scrubSecrets('沈家的小姐来了', ['她其实是狐狸精，顶替了沈家小姐的身份']), '沈家的小姐来了', '只对上四个字：不涂');
+eq(scrubSecrets('她 其实是\n狐狸精 来了', ['她其实是\n狐狸精，顶替']), '█ ███\n███ 来了', '被空格、换行隔开抄进来的也认得出；空白本身不动');
+eq(scrubSecrets('原样', []), '原样', '没有秘密：原样');
+eq(scrubSecrets('原样', ['', null, '短']), '原样', '秘密太短凑不出五个字：原样');
+eq(scrubSecrets('constructor toString', ['constructor']), '███████████ toString', '秘密里是 constructor 这种词也不出岔子');
+eq([clip('  abc  ', 10), clip('abcdefghij', 4)], ['abc', 'abcd…（后略 6 字）'], '长段截短并说明略了多少');
+eq(logTail([{ t: '2026-12-10T08:01:02.000Z', msg: 'a' }, { t: '2026-12-10T08:01:03.000Z', msg: 'b' }, { t: '2026-12-10T08:01:04.000Z', msg: 'c' }], 2), ['08:01:03 b', '08:01:04 c'], '日志只取尾巴，旧到新');
+eq(logTail(null, 5), [], '没有日志也不炸');
+
+var SECRET = '她其实是狐狸精，顶替了沈家小姐的身份', TRUTH = '凶手是乘务员，用的是那把备用钥匙', BRIEF = 'user 的真身是一只修行三百年的狐狸';
+var dst = { status: 'lit', hidden_secret: SECRET, banned_words: ['狐狸', '顶替'],
+  config: { kind: 'secret', run_mode: 'smart', author_mode: true, interval: 10 },
+  clues: [{ id: 'c1', text: '线索原文甲：袖口多缝了一道暗线', used: true }, { id: 'c2', text: '线索原文乙', used: false }], clock: { round: 24, active_id: 'c2' },
+  log: [{ t: '2026-12-10T08:00:00.000Z', msg: '⚠ 第 2 幕的「不准」撞上了第一幕的秘密（顶替了沈家小姐），已拦下未保存。' }],
+  act_book: { locked: true, finished: false, pilot: 'pilot', s_round: 9, current_idx: 0, brief: BRIEF, pilot_verdict: { done: false, reason: '她还没上车' },
+    acts: [{ name: '重逢', play: '他们在庙会上重逢', forbid: '不准先低头', done: '他认出了她' }], ledger: [{ t: '2026-12-10T08:00:01.000Z', msg: '第 0 轮：开演' }] },
+  step_book: { on: true, finished: false, cursor: 0, link: 'follow', wish: '去登山', steps: [{ name: '山脚', text: '野莓熟了' }] },
+  rain_book: { on: true, every: 3, s_round: 5, tones: ['狗血'], dice: true, blind: false, taste: '想看修罗场', active: { name: '债主上门', tone: '狗血', text: '有人挺着肚子敲门' }, used: true, planned: null,
+    drops: [{ name: '认错了人', tone: '啼笑皆非', text: '他把她认成了旧相识', seed: '那位旧相识其实也在城里', round: 2 }] },
+  bump_book: { on: true, level: 'steep', every: 1, s_round: 5, note: '别动那只猫', last_look: { round: 4, pass: false, note: '上一轮和解得太轻巧' }, active: null, used: false,
+    bumps: [{ name: '车坏了', text: '车在半路抛锚', why: '太顺', price: '得有人走回去求助', round: 3 }] },
+  mist_book: { on: false, interval: 3, s_round: 7, current_idx: 0, premise: '无限流，每处一张规则表', case_on: true, case_revealed: false,
+    casefile: { title: '夜班列车失踪案', truth: TRUTH, oneline: '乘务员用备用钥匙开了门', evidence: [{ text: '备用钥匙上有新鲜的划痕' }, { text: '乘务员的排班表被涂改过' }] },
+    scenes: [{ name: '夜班列车', env: '窗外没有风景', cast: '乘务员', rules: '不要离座', exit: '找出假规则' }], event: null, event_used: false, planned: null,
+    events: [{ kind: '线索', name: '钥匙', text: '有人发现备用钥匙上有新鲜的划痕', round: 6, scene: '夜班列车' }], ledger: [{ t: '2026-12-10T08:00:02.000Z', msg: '入罩' }] },
+  sky_ledger: [{ t: '2026-12-10T08:00:03.000Z', msg: '第 5 轮：🌧「债主上门」贴上了' }] };
+var snap = { version: '9.9.9', at: '2026-12-10T08:30:00.000Z', ua: 'Mozilla/5.0 (iPhone)', on: true, page: 'mist', depth: 1,
+  caps: { readback: true, deleted: true, genstart: true, slash: true },
+  conns: [{ name: '编译（帷幕沙漏）', host: 'api2.example.com', model: 'big-model', key: true, tavern: false, fallback: '' }, { name: '领航员（星星点灯）', host: '', model: '', key: false, tavern: false, fallback: '复用切星连接' }, { name: '切星（星星点灯）', host: 'x', model: 'y', key: true, tavern: true, fallback: '' }],
+  st: dst,
+  air: [{ name: '剧情雨', depth: 0, on: true, text: '【这一场雨】有人挺着肚子敲门', redact: '' }, { name: '线索', depth: 1, on: false, text: '', redact: '' },
+    { name: '随身须知', depth: 1, on: true, text: '', redact: '须知正文不外带，18 字' }, { name: '幕本', depth: 2, on: true, text: '【本段设定】重逢——其实她是狐狸精，顶替了沈家小姐', redact: '' }],
+  preset: { name: '我的预设', changed: [{ title: '剧情雨 God 提示词', text: '你是 God，往狠里写。' }] },
+  usage: [{ role: 'God（迷雾山雨）', n: 6, fail: 1, sent: 91000, got: 2400 }],
+  secrets: [SECRET, BRIEF, TRUTH, '乘务员用备用钥匙开了门', '备用钥匙上有新鲜的划痕', '乘务员的排班表被涂改过'] };
+var dx = diagText(snap);
+eq(/^【小萤火诊断包】v9\.9\.9 · 2026-12-10T08:30:00/.test(dx), true, '开头报版本和时间');
+eq(['sk-', SECRET, '顶替了沈家小姐', TRUTH, '备用钥匙', BRIEF, '修行三百年', '线索原文甲', '线索原文乙', '夜班列车失踪案', '排班表被涂改'].filter(function (w) { return dx.indexOf(w) >= 0; }), [],
+  '不带出去的：秘密、案卷真相与证据、案名、须知正文、线索原文——连日志和耳边里夹带的那几截也涂掉了');
+eq([/秘密 18 字 · 禁词 2 个 · 线索 2 条（已送 1，越过 0，台上 1）/.test(dx), /案卷：有（证据 2 条，没揭底；内容不外带）/.test(dx), /须知正文不外带，18 字/.test(dx)], [true, true, true], '只报字数和条数');
+eq([/api2\.example\.com · big-model · 密钥已填/.test(dx), /领航员（星星点灯）：（没填，复用切星连接）/.test(dx), /切星（星星点灯）：用酒馆当前连接/.test(dx)], [true, true, true], '连接：主机名、模型、密钥填没填');
+eq([/领航员上一判：NOT_YET · 她还没上车/.test(dx), /God 上一眼（第 4 轮）：出坎 · 上一轮和解得太轻巧/.test(dx), /「车坏了」车在半路抛锚｜为什么出：太顺｜怎样算过：得有人走回去求助/.test(dx), /「认错了人」〔啼笑皆非〕他把她认成了旧相识｜后手：那位旧相识其实也在城里/.test(dx), /台上：「债主上门」〔狗血〕有人挺着肚子敲门（已落过）/.test(dx)],
+  [true, true, true, true, true], '调提示词要看的都在：领航员的判词、God 上一眼、坎的来由和判据、雨的后手、台上那一场');
+eq([/〔剧情雨 · 深度 0〕\n【这一场雨】有人挺着肚子敲门/.test(dx), dx.indexOf('〔线索 ·') < 0, /〔改过：剧情雨 God 提示词〕\n你是 God，往狠里写。/.test(dx), /God（迷雾山雨）：6 次（1 次失败）/.test(dx)], [true, true, true, true], '耳边只列挂着的；改过的提示词附全文；记账也在');
+eq([/—— 帷幕日志（最近 1 条，旧 → 新） ——/.test(dx), /—— 迷雾山雨日志/.test(dx), /—— 罩内日志/.test(dx), /撞上了第一幕的秘密（█+），已拦下未保存/.test(dx)], [true, true, true, true], '四本日志的尾巴都在，日志里夹带的那截秘密是黑的');
+dst.rain_book.blind = true; dst.rain_book.used = false; dst.rain_book.planned = { drop: { name: '备着的', text: '还没亮出来的一场' } };
+dx = diagText(snap);
+eq([dx.indexOf('有人挺着肚子敲门（') < 0, dx.indexOf('还没亮出来的一场') < 0, /台上：有一场（盲淋，还没落下，不外带）/.test(dx), /备着：有一场（盲淋，不外带）/.test(dx)], [true, true, true, true], '盲淋：台上没落的和备着的那一场不外带');
+eq(/（没有打开聊天）/.test(diagText({ version: '1', at: 'x', ua: '', on: false, page: 'veil', depth: 1, caps: {}, conns: [], st: null, air: [], preset: { name: '', changed: [] }, usage: [], secrets: [] })), true, '没开聊天也打得出来');
+var huge = JSON.parse(JSON.stringify(snap)); huge.preset.changed = [];
+for (var hi = 0; hi < 40; hi++) huge.preset.changed.push({ title: '格' + hi, text: new Array(4200).join('字') });
+eq([diagText(huge).length <= DIAG_TOTAL_MAX + 30, /太长，后面截掉了/.test(diagText(huge))], [true, true], '整包有上限，截了会说');
 
 // 11. 记账
 eq([usageRole('api', ''), usageRole(undefined, ''), usageRole('act_api', '切星'), usageRole('api2', '小萤火'), usageRole('api2', 'God'), usageRole('api3', '领航员'), usageRole('mist_api', '雨'), usageRole('mist_api', '坎'), usageRole('dome_api', 'God')],
