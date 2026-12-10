@@ -1821,21 +1821,23 @@
 }
 #lcl2_panel .lcl2-def-line:last-child { border-bottom: 0; }
 
-/* 一条命令一行：点一下复制 */
+/* 一条命令一行：前面的勾 = 装不装成按钮，短名 = 按钮上的字，命令点一下复制 */
 #lcl2_panel .lcl2-cmd {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     flex-wrap: wrap;
-    gap: 2px 10px;
+    gap: 4px 9px;
+    margin: 0;
     padding: 8px 0;
     border-bottom: 1px dashed var(--lcl2-line-soft);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 }
 #lcl2_panel .lcl2-cmd:last-child { border-bottom: 0; }
-#lcl2_panel .lcl2-cmd:active { background: var(--lcl2-spot-soft); }
-#lcl2_panel .lcl2-cmd .lcl2-code { flex: 0 0 auto; font-size: 12px; font-weight: 700; }
-#lcl2_panel .lcl2-cmd-d { flex: 1 1 160px; color: var(--lcl2-ink-2) !important; font-size: 12px; line-height: 1.5; }
+#lcl2_panel .lcl2-cmd-b { flex: 0 0 auto; min-width: 4.2em; color: var(--lcl2-ink) !important; font-size: 13px; font-weight: 800; }
+#lcl2_panel .lcl2-cmd .lcl2-code { flex: 0 0 auto; font-size: 12px; font-weight: 700; cursor: copy; }
+#lcl2_panel .lcl2-cmd-d { flex: 1 1 100%; padding-left: 29px; color: var(--lcl2-ink-2) !important; font-size: 11.5px; line-height: 1.5; }
+#lcl2_panel #lcl2_qr_state:empty { display: none; }
 
 /* 诊断包预览：等宽小字，给人扫一眼里面有什么 */
 #lcl2_panel#lcl2_panel .lcl2-diag-text {

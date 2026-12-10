@@ -20,7 +20,8 @@ var fns = ['trim', 'clamp', 'isObject', 'isArray', 'uid', 'nowIso', 'forbidLeakC
   'onAirRows', 'tally', 'usageRole', 'usageRows', 'kchars', 'floorNoteFor', 'isRegenDelete', 'isContinueWish', 'stepContinueWish',
   'redoPeek', 'redoSlot', 'domeRedoPeek',
   'defaultFields', 'cleanDefaultValue', 'pickDefaults', 'defaultsFrom', 'applyDefaultsTo', 'word', 'defaultsSummary', 'defaultsBusy',
-  'hostOf', 'scrubSecrets', 'clip', 'logTail', 'diagText'];
+  'hostOf', 'scrubSecrets', 'clip', 'logTail', 'diagText',
+  'qrPicks', 'qrButtons', 'qrSetFile', 'qrApi', 'installQuickReplies'];
 // 顶层的表（var X = [ … ]; / var X = { … };）按缩进整块抠出来
 function grabVar(name) {
   var lines = src.split('\n');
@@ -32,7 +33,9 @@ function grabVar(name) {
   }
   throw new Error('no var ' + name);
 }
-var kitVars = ['DEFAULT_PARTS', 'DEFAULT_WORDS', 'DIAG_LOG_TAIL', 'DIAG_PIECE_MAX', 'DIAG_TOTAL_MAX', 'DIAG_GRAM'].map(grabVar).join('\n');
+var kitVars = ['DEFAULT_PARTS', 'DEFAULT_WORDS', 'DIAG_LOG_TAIL', 'DIAG_PIECE_MAX', 'DIAG_TOTAL_MAX', 'DIAG_GRAM', 'LC_COMMANDS', 'QR_SET_NAME'].map(grabVar).join('\n');
+var window = { quickReplyApi: null };   // 酒馆给扩展留的快速回复接口：测试里换成假的
+var QR_FILE = path.join(__dirname, 'Luciole-QuickReply.json');
 var REGEN_WINDOW_MS = 5000;
 var PROSE_LEAK_WINDOW = 8, SECRET_OVERLAP_WINDOW = 12, CONTINUE_MARK = '【续】';
 var INJECT_KEY = 'k_clue', INJECT_KEY_ACT = 'k_act', INJECT_KEY_BRIEF = 'k_brief', INJECT_KEY_MIST = 'k_mist', INJECT_KEY_STEP = 'k_step', INJECT_KEY_RAIN = 'k_rain', INJECT_KEY_BUMP = 'k_bump';
@@ -539,6 +542,70 @@ var huge = JSON.parse(JSON.stringify(snap)); huge.preset.changed = [];
 for (var hi = 0; hi < 40; hi++) huge.preset.changed.push({ title: '格' + hi, text: new Array(4200).join('字') });
 eq([diagText(huge).length <= DIAG_TOTAL_MAX + 30, /太长，后面截掉了/.test(diagText(huge))], [true, true], '整包有上限，截了会说');
 
+// 14. 装成按钮（v3.19.1）：命令 → 酒馆的快速回复
+eq(qrPicks(null), ['lc-panel', 'lc-step-next', 'lc-rain', 'lc-bump', 'lc-dome'], '没存过勾选：默认是玩的时候最常点的五颗');
+eq(qrPicks({ qr: ['lc-rain', 'lc-brief', '不存在的', 'lc-panel'] }), ['lc-panel', 'lc-rain', 'lc-brief'], '存过的勾选：只认表里还有的，按表的顺序排');
+eq(qrPicks({ qr: [] }), [], '一条都没勾就是一条都没有，不偷偷补默认');
+var btns = qrButtons(['lc-rain', 'lc-panel']);
+eq(btns, [{ label: '面板', message: '/lc-panel', title: '小萤火 · 打开 / 关上小萤火面板' }, { label: '下雨', message: '/lc-rain', title: '小萤火 · 剧情雨：现在下一场' }], '按钮：短名、命令、说明');
+var labels = LC_COMMANDS.map(function (c) { return c[3]; });
+eq([labels.length, labels.filter(function (l, i) { return labels.indexOf(l) !== i; }), labels.filter(function (l) { return !l || l.length > 4; })], [14, [], []], '十四颗按钮的短名各不相同，都不超过四个字');
+var file = qrSetFile(qrPicks(null));
+eq([Number.isInteger(file.version), typeof file.name, Array.isArray(file.qrList), file.qrList.length, file.idIndex], [true, 'string', true, 14, 14], '文件过得了酒馆导入时的检查（version 是整数、name 是字符串、qrList 是数组）');
+eq(file.qrList.filter(function (q) { return !q.isHidden; }).map(function (q) { return q.label; }), ['面板', '下一步', '下雨', '加坎', '落一手'], '文件里十四条都在，默认五颗露着，其余标成隐藏');
+eq(file.qrList.every(function (q) { return q.message.indexOf('/lc-') === 0 && q.preventAutoExecute === true && !q.executeOnStartup && !q.executeOnUser && !q.executeOnAi && !q.executeOnChatChange && !q.executeBeforeGeneration && Array.isArray(q.contextList); }), true, '每一条都只是一条命令：不自动执行，不挂任何触发');
+eq(file.qrList.map(function (q) { return q.id; }).join(), '1,2,3,4,5,6,7,8,9,10,11,12,13,14', '编号不重');
+if (process.argv.indexOf('--write-qr') >= 0) { fs.writeFileSync(QR_FILE, JSON.stringify(file, null, 2) + '\n'); console.log('已写出 ' + QR_FILE); }
+eq(fs.existsSync(QR_FILE) ? JSON.parse(fs.readFileSync(QR_FILE, 'utf8')) : null, file, '仓库里的 Luciole-QuickReply.json 和命令表对得上（改了表就 node t-ux.js --write-qr 重新生成）');
+
+// 假的 quickReplyApi：照酒馆的行为写——建集合、往集合里加、按编号删、挂进全局
+function fakeQr(opts) {
+  var sets = {}, global = [], calls = [], nextId = 1;
+  var api = {
+    settings: { isEnabled: !(opts && opts.off) },
+    getSetByName: function (n) { return sets[n]; },
+    createSet: function (n, props) { calls.push('createSet:' + n); sets[n] = { name: n, qrList: [], props: props }; return Promise.resolve(sets[n]); },
+    createQuickReply: function (n, label, props) { if (!sets[n]) throw new Error('no set'); var q = { id: nextId++, label: label, message: props.message, title: props.title }; sets[n].qrList.push(q); return q; },
+    deleteQuickReply: function (n, id) { var l = sets[n].qrList; for (var i = 0; i < l.length; i++) if (l[i].id === id) { l.splice(i, 1); return; } throw new Error('no qr ' + id); },
+    listGlobalSets: function () { return global.slice(); },
+    addGlobalSet: function (n) { calls.push('addGlobal:' + n); global.push(n); }
+  };
+  return { api: api, sets: sets, global: global, calls: calls };
+}
+window.quickReplyApi = null;
+eq(qrApi(), null, '酒馆没给接口：认得出来');
+window.quickReplyApi = { createSet: function () {} };
+eq(qrApi(), null, '接口不全（老版本）：也当没有');
+var fq = fakeQr(), fq2 = fakeQr({ off: true }), fq3 = fakeQr();
+var qrChain = Promise.resolve().then(function () {
+  window.quickReplyApi = null;
+  return installQuickReplies(['lc-rain']).then(function () { return 'ok'; }, function (e) { return e.message; });
+}).then(function (msg) {
+  eq(msg, 'NOAPI', '没有接口：不硬来，交给面板去指路导入文件');
+  window.quickReplyApi = fq.api;
+  return installQuickReplies([]).then(function () { return 'ok'; }, function (e) { return e.message; });
+}).then(function (msg) {
+  eq([/先勾上至少一条/.test(msg), Object.keys(fq.sets).length], [true, 0], '一条都没勾：不装，也不留下一个空集合');
+  return installQuickReplies(['lc-panel', 'lc-rain', 'lc-bump']);
+}).then(function (r) {
+  eq([r, fq.sets['小萤火'].qrList.map(function (q) { return q.label + '=' + q.message; }), fq.global, fq.calls], [{ n: 3, enabled: true, fresh: true }, ['面板=/lc-panel', '下雨=/lc-rain', '加坎=/lc-bump'], ['小萤火'], ['createSet:小萤火', 'addGlobal:小萤火']], '第一次装：建集合、放三颗按钮、挂进全局');
+  eq(fq.sets['小萤火'].props, { disableSend: false, placeBeforeInput: false, injectInput: false }, '集合是「点了就执行」的那种，不是把命令塞进输入框');
+  var same = fq.sets['小萤火'];
+  return installQuickReplies(['lc-dome']).then(function (r2) {
+    eq([r2, fq.sets['小萤火'] === same, same.qrList.map(function (q) { return q.label; }), fq.global, fq.calls.length], [{ n: 1, enabled: true, fresh: false }, true, ['落一手'], ['小萤火'], 2], '再装一次：原地换按钮——集合还是那一个，不重建、不在全局里挂第二遍、旧按钮清干净');
+  });
+}).then(function () {
+  window.quickReplyApi = fq2.api;
+  return installQuickReplies(['lc-rain']);
+}).then(function (r) {
+  eq([r.n, r.enabled, fq2.api.settings.isEnabled], [1, false, false], '酒馆的快速回复总开关关着：照装，如实报「关着」，不替玩家去拨那个开关');
+  window.quickReplyApi = fq3.api; fq3.global.push('小萤火'); fq3.sets['小萤火'] = { name: '小萤火', qrList: [{ id: 91, label: '我自己加的' }] };
+  return installQuickReplies(['lc-rain']);
+}).then(function (r) {
+  eq([fq3.sets['小萤火'].qrList.map(function (q) { return q.label; }), fq3.global, fq3.calls], [['下雨'], ['小萤火'], []], '集合已经在全局里：不再挂一遍；里面原有的按钮换掉（面板会先问）');
+  window.quickReplyApi = null;
+});
+
 // 11. 记账
 eq([usageRole('api', ''), usageRole(undefined, ''), usageRole('act_api', '切星'), usageRole('api2', '小萤火'), usageRole('api2', 'God'), usageRole('api3', '领航员'), usageRole('mist_api', '雨'), usageRole('mist_api', '坎'), usageRole('dome_api', 'God')],
   ['编译 / 习性单', '编译 / 习性单', '切星 / 想步骤', '调度员', 'God（帷幕）', '领航员', 'God（剧情雨）', 'God（崎岖）', 'God（萤火之罩）'], '角色名按走哪条连接定：同一条连接上的活记在同一行');
@@ -566,7 +633,7 @@ var chain = passthrough.then(function (r) {
   eq(usageRows(st).map(function (r) { return r.role + '×' + r.n; }), ['编译 / 习性单×3', '领航员×2', 'God（雾林）×1', '自定义角色×1'], '按固定顺序列，没见过的角色排后面，零次的不列');
 });
 
-chain.then(function () {
+Promise.all([chain, qrChain]).then(function () {
   Date.now = realNow;
   console.log(fails ? ('\n' + fails + ' FAILED') : '\nALL PASS');
   process.exit(fails ? 1 : 0);

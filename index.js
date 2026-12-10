@@ -28,7 +28,7 @@
 
     /* 面板上显示的版本号。改版本时这里和 manifest.json 一起改——
      * 界面上看得见版本，才能一眼确认新文件到底装上没有。 */
-    var VERSION = '3.19.0';
+    var VERSION = '3.19.1';
 
     var EXT_NAME = 'luciole_v2';
     var INJECT_KEY = 'luciole_v2_clue';
@@ -3804,8 +3804,10 @@
         '          </div>' +
         '        </details>' +
         '        <details class="lcl2-sec" data-sec="all.cmds"><summary><span class="lcl2-no lcl2-no-sym">令</span><span class="lcl2-sum-t">快捷命令<span class="lcl2-sm">绑到 Quick Reply，不开面板也能点</span></span></summary>' +
-        '          <div class="lcl2-dim lcl2-help">玩的时候最常点的那几下都有一条酒馆命令。在酒馆的 Quick Reply 里新建一个按钮，内容填下面任意一条，以后聊天框上方一点就行。每条命令做的事和面板上那颗按钮一模一样，该拦的照样拦（没开雨时点「现在下一场」只会提醒你先开雨）。点一行可以复制。</div>' +
+        '          <div class="lcl2-dim lcl2-help">玩的时候最常点的那几下都有一条酒馆命令。<span class="lcl2-b">最省事的用法</span>：勾上想要的，点「装成按钮」，聊天框上方就多出这几颗，一点就行。也可以直接在聊天输入框里打命令发送（比如 <span class="lcl2-code">/lc-rain</span>），或者点命令复制下来自己绑。每条命令做的事和面板上那颗按钮一模一样，该拦的照样拦——没开雨时点「下雨」只会提醒你先开雨。</div>' +
         '          <div id="lcl2_cmds"></div>' +
+        '          <div class="lcl2-row"><button id="lcl2_qr_install" type="button" class="menu_button lcl2-manual">⚡ 把勾上的装成按钮</button></div>' +
+        '          <div id="lcl2_qr_state" class="lcl2-dim"></div>' +
         '        </details>' +
         '        <details class="lcl2-sec" data-sec="all.diag"><summary><span class="lcl2-no lcl2-no-sym">诊</span><span class="lcl2-sum-t">诊断包<span class="lcl2-sm">哪里不对，一键打包给帮你调的人</span></span></summary>' +
         '          <div class="lcl2-dim lcl2-help">God 判得准不准、落的手合不合适，只有真模型能回答；不对了得调提示词。诊断包把调提示词要看的东西打成一段文字：版本、各页设置、演员此刻耳边、God 最近几次出手、四本日志的尾巴、你改过的提示词。<span class="lcl2-b">不带</span>密钥（只说填没填，地址只留主机名）、第一幕的秘密和线索原文、随身须知正文、罩里的案卷、盲玩和盲淋下还没亮出来的东西；凡是和秘密连续五个字对得上的地方会被涂黑成 █。里面有你的剧情，也有 God 给自己留的后手和坎的判据（面板上默认折着的那些）——贴之前可以在下面的框里看一眼，怕被剧透就别细看。</div>' +
@@ -9500,21 +9502,22 @@
      * 玩的时候最常点的那几下，以前得打开面板翻到那一页才点得到。
      * 做成酒馆命令，就能绑到 Quick Reply 上——手机上一点就行。
      * 每条命令做的事和面板上那颗按钮一模一样（走的是同一个函数），该拦的照样拦。 */
+    /* 每行：命令名、说明、做的事、装成按钮时的短名、默认装不装（1 = 玩的时候最常点的那几颗） */
     var LC_COMMANDS = [
-        ['lc-panel', '打开 / 关上小萤火面板', function () { togglePanel(); }],
-        ['lc-light', '帷幕沙漏：再来一束光（立即投放下一条线索）', function () { manualDispatch(null); }],
-        ['lc-act-next', '星星点灯：推进下一幕', function () { actNext(); }],
-        ['lc-step-next', '剧情步骤：下一步', function () { stepNext(); }],
-        ['lc-step-back', '剧情步骤：上一步', function () { stepBack(); }],
-        ['lc-rain', '剧情雨：现在下一场', function () { rainNow(); }],
-        ['lc-rain-skip', '剧情雨：这一场不要', function () { rainSkip(); }],
-        ['lc-bump', '崎岖：现在来一道', function () { bumpNow(); }],
-        ['lc-bump-skip', '崎岖：这一道不要', function () { bumpSkip(); }],
-        ['lc-dome', '萤火之罩：God 落一手', function () { domeAct(); }],
-        ['lc-dome-next', '萤火之罩：换一处', function () { mistNext(); }],
-        ['lc-dome-skip', '萤火之罩：这一手不要', function () { domeSkipEvent(); }],
-        ['lc-brief', '随身须知：带进下一轮', function () { fireBrief(); }],
-        ['lc-brief-off', '随身须知：立刻撤下', function () { clearBrief(); }]
+        ['lc-panel', '打开 / 关上小萤火面板', function () { togglePanel(); }, '面板', 1],
+        ['lc-light', '帷幕沙漏：再来一束光（立即投放下一条线索）', function () { manualDispatch(null); }, '束光', 0],
+        ['lc-act-next', '星星点灯：推进下一幕', function () { actNext(); }, '下一幕', 0],
+        ['lc-step-next', '剧情步骤：下一步', function () { stepNext(); }, '下一步', 1],
+        ['lc-step-back', '剧情步骤：上一步', function () { stepBack(); }, '上一步', 0],
+        ['lc-rain', '剧情雨：现在下一场', function () { rainNow(); }, '下雨', 1],
+        ['lc-rain-skip', '剧情雨：这一场不要', function () { rainSkip(); }, '不要这场', 0],
+        ['lc-bump', '崎岖：现在来一道', function () { bumpNow(); }, '加坎', 1],
+        ['lc-bump-skip', '崎岖：这一道不要', function () { bumpSkip(); }, '不要这坎', 0],
+        ['lc-dome', '萤火之罩：God 落一手', function () { domeAct(); }, '落一手', 1],
+        ['lc-dome-next', '萤火之罩：换一处', function () { mistNext(); }, '换一处', 0],
+        ['lc-dome-skip', '萤火之罩：这一手不要', function () { domeSkipEvent(); }, '不要这手', 0],
+        ['lc-brief', '随身须知：带进下一轮', function () { fireBrief(); }, '须知', 0],
+        ['lc-brief-off', '随身须知：立刻撤下', function () { clearBrief(); }, '撤须知', 0]
     ];
     var slashReady = false;
 
@@ -9544,11 +9547,96 @@
     function renderCmds() {
         var $host = $('#lcl2_cmds');
         if (!$host.length) return;
+        var picks = qrPicks(uiPrefs());
         var html = slashReady ? '' : '<div class="lcl2-dim">（这个酒馆版本没注册上命令，下面这些暂时用不了。）</div>';
         for (var i = 0; i < LC_COMMANDS.length; i++) {
-            html += '<div class="lcl2-cmd" role="button" data-cmd="/' + LC_COMMANDS[i][0] + '"><span class="lcl2-code">/' + LC_COMMANDS[i][0] + '</span><span class="lcl2-cmd-d">' + esc(LC_COMMANDS[i][1]) + '</span></div>';
+            var name = LC_COMMANDS[i][0];
+            html += '<label class="lcl2-cmd"><input type="checkbox" data-pick="' + name + '"' + (picks.indexOf(name) >= 0 ? ' checked' : '') + '>'
+                + '<span class="lcl2-cmd-b">' + esc(LC_COMMANDS[i][3]) + '</span>'
+                + '<span class="lcl2-code" role="button" data-cmd="/' + name + '" title="点一下复制这条命令">/' + name + '</span>'
+                + '<span class="lcl2-cmd-d">' + esc(LC_COMMANDS[i][1]) + '</span></label>';
         }
         $host.html(html);
+    }
+
+    /* ---- 装成按钮 ----
+     * 命令要绑到酒馆的「快速回复」上才是按钮，那一套设置对没用过的人是道坎：
+     * 开总开关、建集合、加进全局、一条条填标签和命令。
+     * 酒馆给扩展留了 quickReplyApi，这里替玩家把后三步做完：建一个叫「小萤火」的快速回复集，
+     * 勾了哪几条就装哪几颗，挂进全局。总开关不替玩家动——那是酒馆自己的设置，只在没开时提醒一句。
+     * 接口不在（老酒馆 / 快速回复扩展被关了）就指路去导入仓库里的 Luciole-QuickReply.json，那是同一张表生成的。 */
+    var QR_SET_NAME = '小萤火';
+
+    /* 勾了哪几条。没存过就用表里的默认；存过的只认表里还有的名字。 */
+    function qrPicks(ui) {
+        var saved = (ui && isArray(ui.qr)) ? ui.qr : null, out = [];
+        for (var i = 0; i < LC_COMMANDS.length; i++) {
+            var name = LC_COMMANDS[i][0];
+            if (saved ? saved.indexOf(name) >= 0 : !!LC_COMMANDS[i][4]) out.push(name);
+        }
+        return out;
+    }
+
+    function qrButtons(picks) {
+        var out = [];
+        for (var i = 0; i < LC_COMMANDS.length; i++) {
+            if (picks.indexOf(LC_COMMANDS[i][0]) < 0) continue;
+            out.push({ label: LC_COMMANDS[i][3], message: '/' + LC_COMMANDS[i][0], title: '小萤火 · ' + LC_COMMANDS[i][1] });
+        }
+        return out;
+    }
+
+    /* 酒馆「快速回复集」的文件格式（version 2）。十四条都在里面，没勾的标成隐藏——
+     * 导入以后想多要哪颗，在酒馆的编辑界面里取消隐藏就行，不用再找命令。 */
+    function qrSetFile(picks) {
+        var list = [];
+        for (var i = 0; i < LC_COMMANDS.length; i++) {
+            list.push({
+                id: i + 1, icon: '', showLabel: false,
+                label: LC_COMMANDS[i][3], title: '小萤火 · ' + LC_COMMANDS[i][1], message: '/' + LC_COMMANDS[i][0],
+                contextList: [], preventAutoExecute: true, isHidden: picks.indexOf(LC_COMMANDS[i][0]) < 0,
+                executeOnStartup: false, executeOnUser: false, executeOnAi: false, executeOnChatChange: false,
+                executeOnGroupMemberDraft: false, executeOnNewChat: false, executeBeforeGeneration: false, automationId: ''
+            });
+        }
+        return {
+            version: 2, name: QR_SET_NAME, disableSend: false, placeBeforeInput: false, injectInput: false,
+            color: 'transparent', onlyBorderColor: false, qrList: list, idIndex: list.length
+        };
+    }
+
+    function qrApi() {
+        var api = (typeof window !== 'undefined') ? window.quickReplyApi : null;
+        if (!api || typeof api.createSet !== 'function' || typeof api.createQuickReply !== 'function'
+            || typeof api.addGlobalSet !== 'function' || typeof api.getSetByName !== 'function') return null;
+        return api;
+    }
+
+    /* 装。已经有同名的集合就原地换里面的按钮，不重建集合——
+     * 重建会换掉集合对象，而「全局快速回复集」里挂着的还是旧的那个，按钮就对不上了。
+     * 返回 { n 装了几颗, enabled 酒馆的总开关开着没, fresh 是不是新建的 }。 */
+    function installQuickReplies(picks) {
+        var api = qrApi();
+        if (!api) return Promise.reject(new Error('NOAPI'));
+        var btns = qrButtons(picks);
+        if (!btns.length) return Promise.reject(new Error('先勾上至少一条，再装。'));
+        var existing = api.getSetByName(QR_SET_NAME);
+        var ready = existing ? Promise.resolve(existing) : Promise.resolve(api.createSet(QR_SET_NAME, { disableSend: false, placeBeforeInput: false, injectInput: false }));
+        return ready.then(function () {
+            var set = api.getSetByName(QR_SET_NAME), i;
+            if (existing && set && isArray(set.qrList)) {
+                var ids = [];
+                for (i = 0; i < set.qrList.length; i++) ids.push(set.qrList[i].id);
+                for (i = 0; i < ids.length; i++) api.deleteQuickReply(QR_SET_NAME, ids[i]);
+            }
+            for (i = 0; i < btns.length; i++) api.createQuickReply(QR_SET_NAME, btns[i].label, { message: btns[i].message, title: btns[i].title });
+            var global = [];
+            try { global = api.listGlobalSets(); } catch (e) { global = []; }
+            if (!isArray(global) || global.indexOf(QR_SET_NAME) < 0) api.addGlobalSet(QR_SET_NAME, true);
+            var enabled = true;
+            try { if (api.settings && api.settings.isEnabled === false) enabled = false; } catch (e2) { }
+            return { n: btns.length, enabled: enabled, fresh: !existing };
+        });
     }
 
     /* ---- 诊断包 ----
@@ -9848,12 +9936,42 @@
             toast((done.length ? '已套到：' + done.join('、') : '一样都没套') + (skipped.length ? '。正跑着的没动：' + skipped.join('、') : ''), skipped.length ? 'warning' : 'success');
         });
 
-        // 快捷命令：点一行，复制那条命令
-        $root.on('click', '.lcl2-cmd', function () {
+        // 快捷命令：点命令本身复制它（它在 label 里，不拦的话会顺带把前面的勾也点了）
+        $root.on('click', '.lcl2-cmd .lcl2-code', function (e) {
+            e.preventDefault();
             var cmd = String($(this).attr('data-cmd') || '');
             if (!cmd) return;
-            copyText(cmd).then(function () { toast('已复制 ' + cmd + '，粘到 Quick Reply 里就能用', 'success'); },
+            copyText(cmd).then(function () { toast('已复制 ' + cmd, 'success'); },
                 function () { toast('这个浏览器不让自动复制，手动记一下：' + cmd, 'warning'); });
+        });
+        // 勾了哪几条要装成按钮：记进界面偏好
+        $root.on('change', '.lcl2-cmd input[data-pick]', function () {
+            var picks = [];
+            $root.find('.lcl2-cmd input[data-pick]:checked').each(function () { picks.push(String($(this).attr('data-pick'))); });
+            uiPrefs().qr = picks;
+            saveSettings();
+        });
+        $root.on('click', '#lcl2_qr_install', function () {
+            var picks = qrPicks(uiPrefs());
+            var api = qrApi();
+            if (!api) {
+                $('#lcl2_qr_state').text('这个酒馆不让扩展直接装快速回复（版本太老，或「快速回复」扩展被关了）。改用文件：小萤火文件夹里有一个 Luciole-QuickReply.json，在「扩展程序 → 快速回复 → 编辑快速回复」那一排图标里点「导入」选它，再把「小萤火」加进「全局快速回复集」。');
+                return toast('这个酒馆不让扩展直接装快速回复，改用文件导入——做法写在按钮下面了', 'warning');
+            }
+            if (api.getSetByName(QR_SET_NAME) && !window.confirm('酒馆里已经有一个叫「' + QR_SET_NAME + '」的快速回复集。重装会把它里面的按钮换成现在勾的这几颗（你在里面自己加的也会没）。确定？')) return;
+            var $btn = $(this).prop('disabled', true);
+            installQuickReplies(picks).then(function (r) {
+                if (r.enabled) {
+                    $('#lcl2_qr_state').text('装好了：聊天框上方多了 ' + r.n + ' 颗按钮。想增减，改一下勾选再点一次。');
+                    toast('装好了，聊天框上方多了 ' + r.n + ' 颗按钮', 'success');
+                } else {
+                    $('#lcl2_qr_state').text(r.n + ' 颗按钮已经装进酒馆，但酒馆的「快速回复」总开关还关着，所以现在看不到。去「扩展程序 → 快速回复」勾上「启用快速回复」就出来了（只用勾这一下）。');
+                    toast('按钮装好了，但酒馆的「快速回复」总开关还关着——怎么开写在按钮下面了', 'warning');
+                }
+            }, function (err) {
+                $('#lcl2_qr_state').text('没装成：' + (err && err.message || err));
+                toast('没装成：' + (err && err.message || err), 'error');
+            }).then(function () { $btn.prop('disabled', false); });
         });
 
         // 诊断包
