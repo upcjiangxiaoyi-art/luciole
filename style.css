@@ -471,7 +471,8 @@
 
 /* 第二、三幕页首那句状态现在由上面的对话框说，原位不再重复 */
 #lcl2_panel #lcl2_act_status,
-#lcl2_panel #lcl2_mist_status { display: none !important; }
+#lcl2_panel #lcl2_mist_status,
+#lcl2_panel #lcl2_sky_status { display: none !important; }
 /* 步骤区的那句进度：旁白框（方角、灰面） */
 #lcl2_panel #lcl2_step_status {
     padding: 7px 10px;
@@ -1792,6 +1793,10 @@
     background: var(--lcl2-card);
     color: var(--lcl2-ink) !important;
 }
+
+/* 键多了以后 ✕ 会被挤到单独一行：把它钉在提示的右上角，按钮排只放要点的键 */
+#lcl2_panel .lcl2-status-note { position: relative; padding-right: 46px; }
+#lcl2_panel .lcl2-note-x { position: absolute; top: 7px; right: 8px; margin: 0; }
 
 /* 重来一次的三个键带着那一场的名字，名字可能很长：别把一排按钮撑破 */
 #lcl2_panel .lcl2-note-rain,
