@@ -16,7 +16,7 @@ function grab(name) {
 var fns = ['trim', 'clamp', 'isObject', 'isArray', 'uid', 'nowIso', 'guardedFragment', 'forbidLeakCheck', 'actLeak', 'sceneLeak', 'blankAct', 'blankStep',
   'containsBanned', 'hasResidualMacro', 'overlapsSecret', 'vetClues', 'blankStory', 'blankVerdict',
   'guideSteps', 'putBack', 'strList', 'oneOf', 'packBoard', 'unpackBoard', 'importBoard', 'copyConnProfile',
-  'noteAlert', 'liveAlert', 'floaterState',
+  'noteAlert', 'liveAlert', 'turnBusy', 'floaterState',
   'onAirRows', 'tally', 'usageRole', 'usageRows', 'kchars', 'floorNoteFor', 'isRegenDelete', 'isContinueWish', 'stepContinueWish',
   'redoPeek', 'redoSlot', 'domeRedoPeek',
   'defaultFields', 'cleanDefaultValue', 'pickDefaults', 'defaultsFrom', 'applyDefaultsTo', 'word', 'defaultsSummary', 'defaultsBusy',
@@ -74,6 +74,7 @@ function renderUsageSoon() {}
 var ACT_MAX = 12, ACT_FIELD_MAX = 600, STEP_MAX = 20, STEP_FIELD_MAX = 400;
 var BOARD_TAG = 'luciole-storyboard';
 var ALERT_TTL_MS = 15 * 60 * 1000;
+var rehearsal = null, turnDesk = null;
 var alerts = { veil: null, act: null, mist: null, dome: null };
 var compileState = { running: false }, habitsState = { running: false }, splitState = { running: false }, stepSplitState = { running: false };
 var planFlight = null, pilotFlight = null, mistFlight = null, rainFlight = null, bumpFlight = null;

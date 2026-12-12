@@ -28,7 +28,7 @@
 
     /* 面板上显示的版本号。改版本时这里和 manifest.json 一起改——
      * 界面上看得见版本，才能一眼确认新文件到底装上没有。 */
-    var VERSION = '3.20.0';
+    var VERSION = '3.21.0';
 
     var EXT_NAME = 'luciole_v2';
     var INJECT_KEY = 'luciole_v2_clue';
@@ -47,7 +47,8 @@
     var SECRET_OVERLAP_WINDOW = 12;   // 秘密原文连续重合检查窗口（字符）
     var DEFAULT_BATCH = 8;            // 编译分批：每批线索条数上限
 
-    function ctx() { return SillyTavern.getContext(); }
+    var rehearsal = null;    // 仅在一次同步排演期间引向副本，finally 中立即归还
+    function ctx() { return rehearsal || SillyTavern.getContext(); }
 
     /* 聊天身份令牌：用于跨异步边界确认"还是刚才那个聊天"。
      * 依次尝试三种来源，全都拿不到就返回空串——空串 = 守卫自动失效，
@@ -110,6 +111,7 @@
     }
 
     function toast(msg, kind) {
+        if (rehearsal) return;
         try {
             var t = window.toastr;
             if (!t) return;
@@ -267,6 +269,8 @@
     }
 
     function saveSettings() {
+        if (rehearsal) return;
+        clearTurnPreview();
         try {
             var c = ctx();
             if (typeof c.saveSettingsDebounced === 'function') c.saveSettingsDebounced();
@@ -403,6 +407,8 @@
     }
 
     function saveStory() {
+        if (rehearsal) return;
+        clearTurnPreview();
         try {
             var c = ctx();
             if (typeof c.saveMetadataDebounced === 'function') c.saveMetadataDebounced();
@@ -2344,7 +2350,7 @@
         st.clock.planned = null;
         if (plan && plan.for_round === st.clock.round && trim(plan.god_text)) {
             // God 设计的指示已过安检 → 入账本并上台（复用全部簿记）
-            var clue = { id: uid('god'), text: trim(plan.god_text), used: false, delivered_count: 0, fired_round: st.clock.round };
+            var clue = { id: rehearsal ? 'trial_god' : uid('god'), text: trim(plan.god_text), used: false, delivered_count: 0, fired_round: st.clock.round };
             st.clues.push(clue);
             st.clock.active_id = clue.id;
             st.clock.hold_streak = 0;
@@ -2920,6 +2926,7 @@
 
     // hidePanel / togglePanel 和初次挂载都用内联 display；读 style 不触发手机重新排版。
     function panelClosed() {
+        if (rehearsal) return true;
         var el = document.getElementById(PANEL_ID);
         return !el || el.style.display === 'none';
     }
@@ -3014,6 +3021,7 @@
         renderAlerts();
         renderFloorNote();
         renderOnAir();
+        renderTurnDesk();
         renderUsage();
         renderDefaults();
         syncFloater();
@@ -3437,6 +3445,7 @@
         '        <div class="lcl2-status-note" style="display:none">' +
         '          <span class="lcl2-note-text"></span>' +
         '          <span class="lcl2-note-btns">' +
+        '            <span class="lcl2-note-all" role="button" style="display:none">看整局回退点</span>' +
         '            <span class="lcl2-note-veil" role="button">线索回拨一轮</span>' +
         '            <span class="lcl2-note-step" role="button">步骤退回上一步</span>' +
         '            <span class="lcl2-note-rain" role="button" style="display:none"></span>' +
@@ -3832,6 +3841,17 @@
 
         '      <div class="lcl2-backstage">' +
         '        <div class="lcl2-sub"><span class="lcl2-b">幕后</span><span class="lcl2-sm lcl2-dim">　四页共用</span></div>' +
+        '        <details class="lcl2-sec" data-sec="all.turn" id="lcl2_turn_tools">' +
+        '          <summary><span class="lcl2-no lcl2-no-sym">演</span><span class="lcl2-sum-t">本轮排演与回退<span class="lcl2-sm">先看看下一轮，给剧情留条退路</span></span></summary>' +
+        '          <div class="lcl2-dim lcl2-help">排演只看小萤火下一轮会挂什么。不会发消息、调用模型或更改进度。盲玩和盲淋仍然保密。</div>' +
+        '          <div class="lcl2-row"><button type="button" class="menu_button lcl2-manual" id="lcl2_turn_preview">排演下一轮</button></div>' +
+        '          <div id="lcl2_trial_result" aria-live="polite"></div>' +
+        '          <div class="lcl2-hr"></div><div class="lcl2-turn-lead">整局回退</div>' +
+        '          <div class="lcl2-dim">只恢复小萤火的进度和事件，聊天原文保留。回退点只在当前页面有效，切聊天或刷新会清空。</div>' +
+        '          <div class="lcl2-row"><button type="button" class="menu_button" id="lcl2_turn_keep">记住此刻</button></div>' +
+        '          <label class="lcl2-turn-auto"><input type="checkbox" id="lcl2_turn_auto">自动记住最近三轮发言前的进度</label>' +
+        '          <div id="lcl2_turn_points"></div>' +
+        '        </details>' +
         '        <details class="lcl2-sec" data-sec="all.onair"><summary><span class="lcl2-no lcl2-no-sym">耳</span><span class="lcl2-sum-t">演员此刻耳边<span class="lcl2-sm">正在生效的注入，一字不差</span></span></summary>' +
         '          <div class="lcl2-dim lcl2-help">这里列的是此刻真正挂在演员上下文里的字，直接从酒馆的注入口读回来，不是小萤火「以为」挂了什么。演员演歪了先来这儿看：是它不听话，还是我们给错了。越靠上的离它的下一句回复越近。总闸拉着时全是空的。</div>' +
         '          <div id="lcl2_onair"></div>' +
@@ -3934,10 +3954,10 @@
     }
 
     function showPanel() { $('#' + PANEL_ID).show(); switchPage(settings().page || 'veil'); syncPowerUi(); }
-    function hidePanel() { $('#' + PANEL_ID).hide(); }
+    function hidePanel() { clearTurnPreview(); $('#' + PANEL_ID).hide(); }
     function togglePanel() {
         var $p = $('#' + PANEL_ID);
-        if ($p.is(':visible')) $p.hide(); else showPanel();
+        if ($p.is(':visible')) hidePanel(); else showPanel();
     }
 
     function bindPanelEvents() {
@@ -3948,6 +3968,7 @@
         bindUxEvents($root);
         bindBackstageEvents($root);
         bindKitEvents($root);
+        bindTurnTools($root);
 
         $root.on('change input', '#lcl2_secret, #lcl2_banned, #lcl2_protected, #lcl2_total, #lcl2_interval, #lcl2_count, #lcl2_intensity, #lcl2_order, #lcl2_author', function (e) {
             readFormIntoStory();
@@ -5265,6 +5286,7 @@
     }
 
     function onPilotEdit() {
+        clearTurnPreview();
         var meta = ctx().chatMetadata, st = meta && meta[EXT_NAME], ab = st && st.act_book;
         if (ab && ab.locked && ab.pilot_verdict && isOn() && checkPilotSource(ab)) renderActPanel();
     }
@@ -8492,6 +8514,10 @@
     var alerts = { veil: null, act: null, mist: null, dome: null };
 
     function noteAlert(page, msg) {
+        if (rehearsal) {
+            if (/^[✗⚠]/.test(String(msg))) rehearsal.blocked = true;
+            return;
+        }
         msg = String(msg);
         if (msg.charAt(0) !== '✗') return;
         alerts[page] = { msg: trim(msg.slice(1)), at: Date.now() };
@@ -8559,8 +8585,7 @@
     function floaterState() {
         if (!isOn()) return 'off';
         if (liveAlert('veil') || liveAlert('act') || liveAlert('mist') || liveAlert('dome')) return 'alert';
-        if (compileState.running || habitsState.running || splitState.running || stepSplitState.running
-            || planFlight || pilotFlight || mistFlight || rainFlight || bumpFlight) return 'busy';
+        if (turnBusy()) return 'busy';
         var st = story();
         if (!st) return 'idle';
         if (st.status === 'lit') return 'lit';
@@ -8575,6 +8600,7 @@
     }
 
     function syncFloater() {
+        if (rehearsal) return;
         var $f = $('#lcl2_floater');
         if (!$f.length) return;
         var s;
@@ -9066,6 +9092,8 @@
     var onAirTimer = null;
 
     function noteOnAir(key, text, depth) {
+        if (rehearsal) return;
+        clearTurnPreview();
         onAirMemo[key] = { text: String(text || ''), depth: depth };
         if (onAirTimer || panelClosed()) return;
         onAirTimer = setTimeout(function () { onAirTimer = null; try { renderOnAir(); } catch (e) { } }, 60);
@@ -9250,7 +9278,7 @@
         if (!domeOpen && isObject(rb) && rb.on && (x = redoPeek(rb, 'active', 'used', 'drops'))) out.rain = trim(x.name) || '这一场';
         if (!domeOpen && isObject(bb) && bb.on && (x = redoPeek(bb, 'active', 'used', 'bumps'))) out.bump = trim(x.name) || '这一道';
         if ((x = domeRedoPeek(mb))) out.dome = trim(x.name) || '这一手';
-        return (out.veil || out.step || out.rain || out.bump || out.dome) ? out : null;
+        return (out.veil || out.step || out.rain || out.bump || out.dome || (turnDesk && (turnDesk.manual || turnDesk.recent.length))) ? out : null;
     }
 
     function onFloorsDeleted() {
@@ -9285,6 +9313,7 @@
         if (floorNote && !live) floorNote = null;
         if (!floorNote) { $n.hide(); return; }
         $n.find('.lcl2-note-text').text('你删了' + (floorNote.gone > 0 ? ' ' + floorNote.gone + ' 楼' : '楼') + '。小萤火的进度不会自己往回走——要退一格吗？');
+        $n.find('.lcl2-note-all').toggle(!!(turnDesk && (turnDesk.manual || turnDesk.recent.length)));
         $n.find('.lcl2-note-veil').toggle(!!(floorNote.veil && live.veil));
         $n.find('.lcl2-note-step').toggle(!!(floorNote.step && live.step));
         // 名字用此刻的（live）：提示挂着的这段时间里，台上那一场可能已经换了
@@ -9309,6 +9338,331 @@
         if (names.length) parts.push('上一段已经演完，别重演：' + names.join(' → ') + '。');
         parts.push('新的步骤从现场此刻长出来，继续朝当前这一幕的走向推进；上一段留下的事可以有后果，但不要把它再演一遍。');
         return parts.join('');
+    }
+
+    /* 幕后 · 本轮排演
+     * 只走同步的「发言」半轮。回复落地的规划、计费与网络请求不在这条路径。
+     * 排演用独立的账本、设置和八个注入口。没有保存函数，不连接页面。 */
+    function advanceRound(st) {
+        function run(fn, label) {
+            try { fn(); } catch (e) {
+                if (rehearsal) throw e;
+                log('✗ ' + label + '异常：' + (e && e.message));
+            }
+        }
+        if (st.status === 'lit') run(onUserMessage, '运行');
+        if (st.act_book && st.act_book.locked) run(actOnUserMessage, '星灯');
+        if (st.step_book && st.step_book.on) run(stepOnUserMessage, '步骤');
+        if (st.mist_book && st.mist_book.on) run(mistOnUserMessage, '萤火之罩');
+        if (st.rain_book && st.rain_book.on) run(rainOnUserMessage, '剧情雨');
+        if (st.bump_book && st.bump_book.on) run(bumpOnUserMessage, '崎岖');   // 雨先落，坎让路
+    }
+
+    function turnFields(src, keys) {
+        var out = {};
+        keys.split(' ').forEach(function (k) { out[k] = src[k]; });
+        return out;
+    }
+
+    // 账本里只有普通对象、数组和标量。只复制可变的层，长字符串沿用原值。
+    // 不串行化整本雨迹、坎迹和足迹，也不能像通用 clone 那样出错就返回原件。
+    function turnCopy(value) {
+        if (!value || typeof value !== 'object') return value;
+        if (isArray(value)) return value.map(turnCopy);
+        var out = {};
+        Object.keys(value).forEach(function (key) {
+            if (key !== '__proto__') out[key] = turnCopy(value[key]);
+        });
+        return out;
+    }
+
+    function trialStory(st) {
+        var s = turnFields(st, 'v status config hidden_secret banned_words protected_words clues clock reveal_at');
+        var ab = st.act_book, sb = st.step_book, mb = st.mist_book, rb = st.rain_book, bb = st.bump_book;
+        if (ab && ab.locked) s.act_book = turnFields(ab, 'v locked s_round current_idx act_entered_round finished default_rounds pilot pilot_min pilot_verdict acts brief_left');
+        if (sb && sb.on) s.step_book = turnFields(sb, 'v on cursor s_round used served steps per_step');
+        if (mb && mb.on) {
+            s.mist_book = turnFields(mb, 'v on s_round current_idx entered_round scenes planned event event_used');
+            if (mb.casefile) s.mist_book.casefile = { truth: mb.casefile.truth };
+        }
+        if (rb && rb.on) s.rain_book = turnFields(rb, 'v on s_round planned active used blind');
+        if (bb && bb.on) s.bump_book = turnFields(bb, 'v on s_round planned active used');
+        // 排演失败绝不退回原对象。只在点按钮时复制，聊天、日志、角色卡、世界书都不复制。
+        return turnCopy(s);
+    }
+
+    function previewRound() {
+        var live = ctx(), st = live.chatMetadata && live.chatMetadata[EXT_NAME];
+        if (!st) throw new Error('先打开一个聊天。');
+        if (!isOn()) throw new Error('总闸关着，下一条不会推进。');
+        var sim = trialStory(st), air = {}, before = {};
+        var cfg = turnFields(settings(), 'enabled depth ctx_strip ctx_prefer prompt_presets');
+        var fake = {
+            chat: live.chat, chatMetadata: {}, extensionSettings: {}, extensionPrompts: air,
+            setExtensionPrompt: function (key, text, role, depth) { air[key] = { value: text, depth: depth }; }
+        };
+        fake.chatMetadata[EXT_NAME] = sim;
+        fake.extensionSettings[EXT_NAME] = turnCopy(cfg);
+        ONAIR_CHANNELS.forEach(function (ch) {
+            var now = onAirNow(ch[0]);
+            before[ch[0]] = now;
+            air[ch[0]] = { value: now.text, depth: now.depth };
+        });
+        var rows, blocked;
+        try {
+            rehearsal = fake;
+            advanceRound(sim);
+            rows = onAirRows(sim);
+            blocked = !!fake.blocked;
+        } finally { rehearsal = null; }
+
+        var changes = [], close = 0;
+        rows.forEach(function (row, i) {
+            var k = ONAIR_CHANNELS[i][0], old = before[k], wasOn = !!trim(old.text);
+            if (!wasOn && !row.on) return;
+            var state = !row.on ? '撤下' : !wasOn ? '新挂' :
+                old.text === air[k].value && old.depth === row.depth ? '保留' : '换新';
+            if (row.on && row.depth === 0) close++;
+            // 不展示撤下的原文。须知和主动揭底只报状态，盲玩沿用耳边的遮挡。
+            var privateText = k === INJECT_KEY_BRIEF || (k === INJECT_KEY && sim.reveal_at) ||
+                (k === INJECT_KEY_DOME && sim.mist_book && sim.mist_book.event && sim.mist_book.event.kind === '揭底');
+            changes.push({ name: row.name, state: state, depth: row.depth,
+                text: !row.on ? '' : privateText ? '私密内容，仅显示状态。' : row.text, hidden: row.hidden || !!privateText });
+        });
+        return { rows: changes, blocked: blocked, close: close, pending: turnBusy() || turnGenerating };
+    }
+
+
+    /* 回退点只留在当前页面。默认不自动记；只存进度和在场事件。
+     * 每个手动点、三个自动点和一个撤销点有独立的副本，永远不写进聊天元数据。 */
+    var turnDesk = null;
+    var turnGenerating = false;
+    var turnPreviewShown = false;
+
+    function turnBusy() {
+        return !!(compileState.running || habitsState.running || splitState.running || stepSplitState.running
+            || planFlight || pilotFlight || mistFlight || rainFlight || bumpFlight);
+    }
+
+    function deskFor(st, create) {
+        if (turnDesk && (turnDesk.owner !== st || turnDesk.token !== chatToken())) turnDesk = null;
+        if (create && st && !turnDesk) turnDesk = { owner: st, token: chatToken(), auto: false, manual: null, recent: [], undo: null };
+        return turnDesk;
+    }
+
+    function turnPoint(st) {
+        var ab = st.act_book, sb = st.step_book, mb = st.mist_book, rb = st.rain_book, bb = st.bump_book;
+        var data = {}, shape = {}, labels = [];
+        function ids(rows) { return rows.map(function (row) { return row.id; }); }
+        if (st.status === 'lit' || st.status === 'finished') {
+            var supervise = st.config.run_mode === 'supervise';
+            shape.veil = [st.clock.lit_at, st.reveal_at, st.config.run_mode, st.config.order_mode, supervise ? null : ids(st.clues)];
+            if (st.reveal_at) data.liveReveal = shape.reveal = onAirNow(INJECT_KEY).text === revealText(st);
+            data.status = st.status;
+            data.clock = turnFields(st.clock, 'round next_due last_fire cursor active_id planned hold_streak');
+            data.clues = st.clues.map(function (c) {
+                // 普通线索只记进度，保留作者改过的原文。监督生成的临时指示跟着当轮进退。
+                return turnFields(c, 'id used dropped blocked delivered_count fired_round' + (supervise ? ' text' : ''));
+            });
+            labels.push('线索 ' + st.clock.round + ' 轮');
+        }
+        if (ab && ab.locked) {
+            shape.act = ids(ab.acts);
+            data.act_book = turnFields(ab, 's_round current_idx act_entered_round finished pilot_verdict brief_left');
+            if (ab.brief_left > 0) data.briefHash = simpleHash(ab.brief);
+            labels.push(ab.current_idx < 0 ? '开幕前' : '第 ' + (ab.current_idx + 1) + ' 幕');
+        }
+        if (sb && (sb.on || sb.finished)) {
+            shape.step = ids(sb.steps);
+            data.step_book = turnFields(sb, 'on cursor served used s_round finished');
+            data.fired = sb.steps.map(function (step) { return step.fired_round; });
+            labels.push(sb.finished ? '步骤已完' : '第 ' + (sb.cursor + 1) + ' 步');
+        }
+        if (mb && mb.on) {
+            shape.dome = [mb.casefile && mb.casefile.made_round, !!mb.case_revealed];
+            data.mist_book = turnFields(mb, 's_round current_idx entered_round asked_round planned scenes event event_used events');
+            labels.push('罩 ' + mb.s_round + ' 轮');
+        }
+        if (rb && rb.on) {
+            shape.rain = rb.epoch;
+            data.rain_book = turnFields(rb, 's_round last_round asked_round last_roll planned active used drops');
+            labels.push('雨 ' + rb.s_round + ' 轮');
+        }
+        if (bb && bb.on) {
+            shape.bump = bb.epoch;
+            data.bump_book = turnFields(bb, 's_round look_round asked_round last_look planned active used bumps');
+            labels.push('坎 ' + bb.s_round + ' 轮');
+        }
+        if (!labels.length) return null;
+        var t = new Date();
+        function two(n) { return ('0' + n).slice(-2); }
+        return { stamp: JSON.stringify(shape), data: turnCopy(data),
+            label: two(t.getHours()) + ':' + two(t.getMinutes()) + ':' + two(t.getSeconds()) + ' · ' + labels.join(' · ') };
+    }
+
+    function beforeTurn(st) {
+        if (!turnDesk) return;
+        var desk = deskFor(st);
+        if (!desk) return;
+        if (!desk.undo && !desk.auto) return;
+        desk.undo = null;
+        if (desk.auto && (st.status === 'lit' || (st.act_book && st.act_book.locked) ||
+            (st.step_book && st.step_book.on) || (st.mist_book && st.mist_book.on) ||
+            (st.rain_book && st.rain_book.on) || (st.bump_book && st.bump_book.on))) {
+            var point = turnPoint(st);
+            if (point) {
+                desk.recent.unshift(point);
+                if (desk.recent.length > 3) desk.recent.pop();
+            }
+        }
+        renderTurnDesk();
+    }
+
+    function applyTurnPoint(st, data) {
+        function put(dest, src) {
+            Object.keys(src).forEach(function (k) { dest[k] = src[k]; });
+        }
+        if (data.clock) {
+            st.status = data.status;
+            put(st.clock, data.clock);
+            if (st.config.run_mode === 'supervise') st.clues = data.clues;
+            else data.clues.forEach(function (item, i) {
+                var clue = st.clues[i];
+                delete clue.blocked; delete clue.dropped; delete clue.fired_round;
+                put(clue, item);
+            });
+        }
+        ['act_book', 'step_book', 'mist_book', 'rain_book', 'bump_book'].forEach(function (key) {
+            if (data[key]) put(st[key], data[key]);
+        });
+        if (data.fired) data.fired.forEach(function (round, i) {
+            if (round == null) delete st.step_book.steps[i].fired_round;
+            else st.step_book.steps[i].fired_round = round;
+        });
+        // 不调用第一幕的「切聊天」逻辑，它会自动退役已送达的线索。原文重走现行安检。
+        if (data.clock) {
+            var clue = activeClue(st);
+            if (st.status === 'lit' && clue) injectText(clue.text);
+            else if (!data.liveReveal) clearInjection();
+        }
+        if (data.act_book) actOnChatChanged();
+        if (data.step_book) stepOnChatChanged();
+        if (data.mist_book) mistOnChatChanged();
+        if (data.rain_book) rainOnChatChanged();
+        if (data.bump_book) bumpOnChatChanged();
+    }
+
+    function restoreTurn(key) {
+        var st = story(), desk = deskFor(st);
+        var point = desk && (key === 'manual' ? desk.manual : key === 'undo' ? desk.undo : desk.recent[Number(key)]);
+        if (!point) return toast('当前聊天没有这个回退点。', 'warning');
+        if (powerGate()) return;
+        if (turnGenerating || turnBusy()) return toast('还在生成或规划，等这一轮结束再回退。', 'warning');
+        var now = turnPoint(st), data = turnCopy(point.data);
+        if (!now || now.stamp !== point.stamp || (data.briefHash && data.briefHash !== simpleHash(st.act_book.brief))) {
+            return toast('玩法、剧本结构或揭底状态已变，旧进度无法安全套用。请重新留点。', 'warning');
+        }
+        var undo = key === 'undo';
+        if (!window.confirm((undo ? '撤销刚才的回退？' : '小萤火整局回到这里？') + '\n' + point.label +
+            '\n\n只恢复插件进度和当时的事件。聊天原文、底牌、设置、日志和用量保留。' +
+            (data.briefHash ? '\n会重新挂上当时的随身须知。' : ''))) return;
+        if (deskFor(story()) !== desk || turnBusy() || turnGenerating || !isOn()) return;
+        try {
+            applyTurnPoint(st, data);
+        } catch (e) {
+            applyTurnPoint(st, now.data);
+            saveStory();
+            return toast('恢复失败，已放回原进度。', 'error');
+        }
+        if (undo) {
+            desk.undo = null;
+            desk.recent = desk.auto ? point.recent : [];
+        } else {
+            now.recent = desk.recent;
+            desk.undo = now;
+            desk.recent = [];
+        }
+        clearUndo();
+        clearFloorNote();
+        sysLog((undo ? '撤销回退，回到 ' : '整局回退到 ') + point.label + '。');
+        renderPanel();
+        toast(undo ? '已撤销回退' : '已回退，聊天原文保留。下一次发言前可以撤销。', 'success');
+    }
+
+    function clearTurnPreview() {
+        if (!turnPreviewShown || rehearsal) return;
+        turnPreviewShown = false;
+        $('#lcl2_trial_result').empty();
+    }
+
+    function showTurnPreview() {
+        clearTurnPreview();
+        var report;
+        try { report = previewRound(); }
+        catch (e) { return toast('排演未完成。' + (e.message || e), 'warning'); }
+        var html = '<div class="lcl2-turn-lead">现在发言，下一条回复会用到什么？</div>';
+        if (report.pending) html += '<div class="lcl2-turn-note">还在生成或规划。这里先按已知内容排演，结束后可以再看一次。</div>';
+        if (report.blocked) html += '<div class="lcl2-turn-note">有内容未通过安检，已从本次排演中排除。</div>';
+        if (report.close > 1) html += '<div class="lcl2-turn-note">有 ' + report.close + ' 条贴耳指示同时生效，可以看看它们会不会抢戏。</div>';
+        if (!report.rows.length) html += '<div class="lcl2-dim">这一轮没有挂给演员的内容。</div>';
+        report.rows.forEach(function (r) {
+            var badge = '<span class="lcl2-badge' + (r.state === '新挂' || r.state === '换新' ? ' lcl2-badge-active' : '') + '">' + r.state + '</span>';
+            var head = badge + ' ' + esc(r.name) + (r.text && r.depth != null ? ' <span class="lcl2-sm lcl2-dim">深度 ' + esc(r.depth) + '</span>' : '');
+            if (r.text && !r.hidden) html += '<details class="lcl2-turn-row"><summary>' + head + '</summary><div class="lcl2-air-text">' + esc(r.text) + '</div></details>';
+            else html += '<div class="lcl2-turn-row">' + head + (r.text ? '<div class="lcl2-sm lcl2-dim">' + esc(r.text) + '</div>' : '') + '</div>';
+        });
+        $('#lcl2_trial_result').html(html);
+        turnPreviewShown = true;
+    }
+
+    function renderTurnDesk() {
+        if (panelClosed()) return;
+        var tools = document.getElementById('lcl2_turn_tools');
+        if (!tools || !tools.open) return;
+        var meta = ctx().chatMetadata, desk = deskFor(meta && meta[EXT_NAME]), html = '';
+        function add(point, key, label) {
+            if (point) html += '<div class="lcl2-turn-point"><span><b>' + label + '</b><br>' + esc(point.label) + '</span>' +
+                '<button type="button" class="menu_button lcl2-manual" data-turn-point="' + key + '">' + (key === 'undo' ? '撤销回退' : '回到这里') + '</button></div>';
+        }
+        if (desk) {
+            add(desk.undo, 'undo', '刚才的进度');
+            add(desk.manual, 'manual', '手动留点');
+            desk.recent.forEach(function (point, i) { add(point, i, ['上次发言前', '两轮前', '三轮前'][i]); });
+        }
+        $('#lcl2_turn_auto').prop('checked', !!(desk && desk.auto));
+        $('#lcl2_turn_keep').text(desk && desk.manual ? '重新记住此刻' : '记住此刻');
+        $('#lcl2_turn_points').html(html || '<div class="lcl2-sm lcl2-dim">还没留点。想试另一条路，先记住此刻。</div>');
+    }
+
+    function bindTurnTools($root) {
+        document.getElementById('lcl2_turn_tools').addEventListener('toggle', function () {
+            if (this.open) renderTurnDesk();
+            else clearTurnPreview();
+        });
+        $root.on('click', '#lcl2_turn_preview', showTurnPreview);
+        $root.on('click', '#lcl2_turn_keep', function () {
+            var st = story();
+            if (!st) return toast('请先打开聊天。', 'warning');
+            if (powerGate()) return;
+            if (turnBusy() || turnGenerating) return toast('等生成和规划结束后再留点。', 'warning');
+            var desk = deskFor(st, true), point = turnPoint(st);
+            if (!point) return toast('还没有运行中的剧情，先开启一个玩法。', 'info');
+            if (desk.manual && !window.confirm('用此刻的进度替换上次手动留的点？')) return;
+            desk.manual = point;
+            renderTurnDesk();
+        });
+        $root.on('change', '#lcl2_turn_auto', function () {
+            var desk = deskFor(story(), true);
+            if (!desk) { this.checked = false; return toast('先打开聊天。', 'warning'); }
+            desk.auto = !!this.checked;
+            if (!desk.auto) { desk.recent = []; if (desk.undo) desk.undo.recent = []; }
+            renderTurnDesk();
+        });
+        $root.on('click', '[data-turn-point]', function () { restoreTurn(this.getAttribute('data-turn-point')); });
+        $root.on('click', '.lcl2-note-all', function () {
+            jumpToSec('all.turn');
+            renderTurnDesk();
+        });
     }
 
     function bindBackstageEvents($root) {
@@ -10200,13 +10554,14 @@
             if (!isOn()) return;
             var meta = ctx().chatMetadata, st = meta && meta[EXT_NAME];
             if (!st) return;
-            // 只访问已经启用的账本。普通聊天不为五个闲置的模块建账、补字段。
-            try { if (st.status === 'lit') onUserMessage(); } catch (e) { log('✗ 运行异常：' + (e && e.message)); }
-            try { if (st.act_book && st.act_book.locked) actOnUserMessage(); } catch (e) { log('✗ 星灯异常：' + (e && e.message)); }
-            try { if (st.step_book && st.step_book.on) stepOnUserMessage(); } catch (e) { log('✗ 步骤异常：' + (e && e.message)); }
-            try { if (st.mist_book && st.mist_book.on) mistOnUserMessage(); } catch (e) { log('✗ 萤火之罩异常：' + (e && e.message)); }
-            try { if (st.rain_book && st.rain_book.on) rainOnUserMessage(); } catch (e) { log('✗ 剧情雨异常：' + (e && e.message)); }
-            try { if (st.bump_book && st.bump_book.on) bumpOnUserMessage(); } catch (e) { log('✗ 崎岖异常：' + (e && e.message)); }   // 排在雨后面：雨这一轮要落，坎让路
+            if (turnDesk) {
+                try { beforeTurn(st); }
+                catch (e) {
+                    turnDesk = null;  // 不能让留点失败阻断发言
+                    toast('留点失败，自动留点已暂停，本轮剧情继续。', 'warning');
+                }
+            }
+            advanceRound(st);
         });
         ev.on(t.MESSAGE_RECEIVED, function () {
             if (!isOn()) return;
@@ -10220,6 +10575,11 @@
             try { if (st.rain_book && st.rain_book.on) rainOnAiMessage(); } catch (e) { log('✗ 剧情雨异常：' + (e && e.message)); }
             try { if (st.bump_book && st.bump_book.on) bumpOnAiMessage(); } catch (e) { log('✗ 崎岖异常：' + (e && e.message)); }   // 排在雨后面：雨已经起飞，坎这一眼就不看
         });
+        if (t.GENERATION_STARTED && t.GENERATION_ENDED) {
+            ev.on(t.GENERATION_STARTED, function (kind, opts, dryRun) { if (!dryRun) turnGenerating = true; });
+            ev.on(t.GENERATION_ENDED, function () { turnGenerating = false; });
+            if (t.GENERATION_STOPPED) ev.on(t.GENERATION_STOPPED, function () { turnGenerating = false; });
+        }
         // 只校验已落账的裁决，不自动重新调用模型。老酒馆在翻幕前仍会复核。
         if (t.MESSAGE_SWIPED) ev.on(t.MESSAGE_SWIPED, onPilotEdit);
         if (t.MESSAGE_EDITED) ev.on(t.MESSAGE_EDITED, onPilotEdit);
@@ -10240,6 +10600,9 @@
         /* 切聊天是例外：闸关着也得跑，否则上一个聊天的注入会跟着串场。
          * 两个 onChatChanged 内部已各自处理停用态（只清不还原）。 */
         ev.on(t.CHAT_CHANGED, function () {
+            turnDesk = null;
+            turnGenerating = false;
+            clearTurnPreview();
             try { clearUndo(); clearAlerts(); clearFloorNote(); rememberChatLen(); } catch (e) { }   // 撤销、报错、删楼提示都只属于刚才那个聊天
             try { onChatChanged(); } catch (e) { }
             try { actOnChatChanged(); } catch (e) { }

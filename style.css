@@ -1690,6 +1690,32 @@
 /* ============================================================
    17c. 幕后（v3.12）：演员此刻耳边 / 记账 / 删楼提示
    ============================================================ */
+/* 本轮排演与回退。动手点开才展示，窄屏上按钮和长标签各占一行。 */
+#lcl2_panel .lcl2-turn-lead { font-weight: 800; margin: 10px 0 6px; }
+#lcl2_panel .lcl2-turn-note {
+    background: var(--lcl2-spot-soft);
+    color: var(--lcl2-ink);
+    border-left: 3px solid var(--lcl2-spot);
+    padding: 8px 10px;
+    margin: 6px 0;
+    line-height: 1.55;
+}
+#lcl2_panel .lcl2-turn-row { border-bottom: 1px dashed var(--lcl2-line-soft); padding: 9px 0; }
+#lcl2_panel .lcl2-turn-row > summary { cursor: pointer; min-height: 28px; line-height: 1.8; }
+#lcl2_panel .lcl2-turn-row .lcl2-air-text { margin-top: 6px; }
+#lcl2_panel .lcl2-turn-auto,
+#lcl2_panel .lcl2-turn-point {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 0;
+}
+#lcl2_panel .lcl2-turn-auto { cursor: pointer; line-height: 1.5; }
+#lcl2_panel .lcl2-turn-point { border-top: 1px dashed var(--lcl2-line-soft); flex-wrap: wrap; }
+#lcl2_panel .lcl2-turn-point > span { flex: 1 1 144px; overflow-wrap: anywhere; line-height: 1.5; font-size: .9em; }
+#lcl2_panel .lcl2-turn-point .menu_button { flex: none; margin: 0; }
+
+
 #lcl2_panel .lcl2-backstage { margin-top: 22px; }
 #lcl2_panel .lcl2-backstage > .lcl2-sub { margin: 0 0 4px; }
 
