@@ -2078,6 +2078,11 @@ body.reduced-motion #lcl2_panel .lcl2-step-live.lcl2-streaming::after,
 body.reduced-motion #lcl2_panel .lcl2-undo,
 body.reduced-motion .lcl2-float-badge,
 body.reduced-motion .lcl2-firefly { animation: none !important; }
+/* 触屏上用灯色和角标表示状态，长聊时浮标不用一直动。 */
+@media (hover: none) and (pointer: coarse) {
+    #lcl2_floater .lcl2-firefly,
+    #lcl2_floater .lcl2-float-badge { animation: none; }
+}
 @media (prefers-reduced-motion: reduce) {
     #lcl2_panel,
     #lcl2_panel .lcl2-page,

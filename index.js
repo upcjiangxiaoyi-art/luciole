@@ -28,7 +28,7 @@
 
     /* 面板上显示的版本号。改版本时这里和 manifest.json 一起改——
      * 界面上看得见版本，才能一眼确认新文件到底装上没有。 */
-    var VERSION = '3.19.1';
+    var VERSION = '3.20.0';
 
     var EXT_NAME = 'luciole_v2';
     var INJECT_KEY = 'luciole_v2_clue';
@@ -139,16 +139,29 @@
         return false;
     }
 
-    function overlapsSecret(clueText, secretText) {
-        var clue = String(clueText || '');
-        var secret = String(secretText || '').replace(/\s+/g, '');
-        var flatClue = clue.replace(/\s+/g, '');
-        if (secret.length < SECRET_OVERLAP_WINDOW) return false;
-        for (var i = 0; i + SECRET_OVERLAP_WINDOW <= secret.length; i++) {
-            var win = secret.substr(i, SECRET_OVERLAP_WINDOW);
-            if (flatClue.indexOf(win) >= 0) return true;
+    // 长底牌沿用各通道的连续字数。短底牌按全文匹配，保护词独立生效。
+    // 只返回原因，避免日志、错误弹窗把短底牌整句复述出来。
+    function guardedFragment(text, secret, width, words) {
+        if (!text || (!secret && !(words && words.length))) return null;
+        var body = String(text).replace(/\s+/g, '');
+        if (!body) return null;
+        for (var i = 0; words && i < words.length; i++) {
+            var word = String(words[i] || '').replace(/\s+/g, '');
+            if (word && body.indexOf(word) >= 0) return '命中真相保护词';
         }
-        return false;
+        var truth = String(secret || '').replace(/\s+/g, '');
+        if (!truth) return null;
+        if (truth.length <= width) return body.indexOf(truth) >= 0 ? '完整底牌' : null;
+        var a = body.length <= truth.length ? body : truth;
+        var b = body.length <= truth.length ? truth : body;
+        for (i = 0; i + width <= a.length; i++) {
+            if (b.indexOf(a.substr(i, width)) >= 0) return '连续重合 ' + width + ' 字';
+        }
+        return null;
+    }
+
+    function overlapsSecret(clueText, secretText, words) {
+        return !!guardedFragment(clueText, secretText, SECRET_OVERLAP_WINDOW, words);
     }
 
     function containsBanned(clueText, bannedList) {
@@ -331,6 +344,7 @@
             status: 'empty',           // empty | compiled | lit | finished
             hidden_secret: '',         // 完整秘密——只进编译请求，永不注入
             banned_words: [],
+            protected_words: [],       // 仅本地安检，不拼进任何提示词
             config: {
                 total_rounds: 100,
                 interval: 10,
@@ -381,6 +395,7 @@
         if (!isArray(st.clues)) st.clues = [];
         if (!isArray(st.log)) st.log = [];
         if (!isArray(st.banned_words)) st.banned_words = [];
+        if (!isArray(st.protected_words)) st.protected_words = [];
         var k;
         for (k in d.config) if (st.config[k] === undefined) st.config[k] = d.config[k];
         for (k in d.clock) if (st.clock[k] === undefined) st.clock[k] = d.clock[k];
@@ -591,33 +606,43 @@
         return texts.join('\n');
     }
 
-    /* 楼层文本清洗：
-     * 1) prefer 标签命中 → 只取块内文本（如你的预设把正文/摘要包在专属标签里）；
-     * 2) 否则剥掉 strip 标签块（思维链等），其余原样保留。 */
+    /* 读楼层前，先去注释、画图和指定隐藏块，再按偏好提取正文。 */
     function tagList(csv) {
         return String(csv || '').split(/[,，]/).map(trim).filter(Boolean);
     }
 
     function escapeReg(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
-    function cleanMessageText(raw) {
+    /* 每次读本只解析一遍设置，不为每层重建正则或反复迁移连接。
+     * 先去掉不可见段，再从同一份净文中找摘要或正文。画图指令不是剧情。 */
+    function storyReader(s, tags) {
+        function block(tag) {
+            var name = escapeReg(tag);
+            return new RegExp('<' + name + '(?:\\s[^>]*)?>([^]*?)</' + name + '\\s*>', 'gi');
+        }
+        var hidden = tagList(s.ctx_strip).concat(['draw']).map(escapeReg);
+        return {
+            hidden: new RegExp('<(' + hidden.join('|') + ')(?:\\s[^>]*)?>[^]*?(?:</\\1\\s*>|$)', 'gi'),
+            prefer: tagList(s.ctx_prefer).map(block),
+            summary: (tags || []).map(block),
+            labels: (tags || []).map(function (tag) { return tag.toLowerCase(); })
+        };
+    }
+
+    function visibleStory(raw, reader) {
         var text = String(raw || '');
-        var s = settings();
-        var prefer = tagList(s.ctx_prefer);
-        for (var p = 0; p < prefer.length; p++) {
-            var tag = escapeReg(prefer[p]);
-            var re = new RegExp('<' + tag + '[^>]*>([^]*?)</' + tag + '>', 'gi');
-            var m, picked = [];
+        if (text.indexOf('<') < 0) return text;
+        return text.replace(/<!--[^]*?(?:-->|$)/g, '').replace(reader.hidden, '');
+    }
+
+    function cleanMessageText(raw, reader, cleaned) {
+        reader = reader || storyReader(settings());
+        var text = cleaned ? raw : visibleStory(raw, reader);
+        for (var p = 0; p < reader.prefer.length; p++) {
+            var re = reader.prefer[p], m, picked = [];
             while ((m = re.exec(text)) !== null) picked.push(trim(m[1]));
             if (picked.length) return picked.join('\n');
         }
-        var strip = tagList(s.ctx_strip);
-        for (var q = 0; q < strip.length; q++) {
-            var tag2 = escapeReg(strip[q]);
-            text = text.replace(new RegExp('<' + tag2 + '[^>]*>[^]*?</' + tag2 + '>', 'gi'), '');
-        }
-        // 顺手剥掉 HTML 注释块
-        text = text.replace(/<!--[^]*?-->/g, '');
         return trim(text.replace(/\n{3,}/g, '\n\n'));
     }
 
@@ -627,13 +652,13 @@
     function recentStoryText(msgLimit, charLimit) {
         try {
             var c = ctx();
-            var chat = c.chat || [];
+            var chat = c.chat || [], reader = storyReader(settings());
             var picked = [];
             var total = 0;
             for (var i = chat.length - 1; i >= 0 && picked.length < msgLimit; i--) {
                 var m = chat[i];
                 if (!m || m.is_system) continue;
-                var body = cleanMessageText(m.mes);
+                var body = cleanMessageText(m.mes, reader);
                 if (!body) continue;
                 var line = (m.is_user ? '玩家' : (trim(m.name) || '角色')) + '：' + body;
                 if (total + line.length > charLimit) {
@@ -659,16 +684,11 @@
         return trim(String(text || '').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n'));
     }
 
-    function floorSummary(raw, tags) {
-        var text = String(raw || '');
-        if (!tags || !tags.length) return '';
-        var strip = tagList(settings().ctx_strip);
-        for (var q = 0; q < strip.length; q++) {
-            var st = escapeReg(strip[q]);
-            text = text.replace(new RegExp('<' + st + '[^>]*>[^]*?</' + st + '>', 'gi'), '');
-        }
-        var picked = [];
-        var lower = tags.map(function (t) { return t.toLowerCase(); });
+    function floorSummary(raw, tags, reader, cleaned) {
+        if (!tags || !tags.length || String(raw || '').indexOf('<') < 0) return '';
+        reader = reader || storyReader(settings(), tags);
+        var text = cleaned ? raw : visibleStory(raw, reader);
+        var picked = [], lower = reader.labels;
         text = text.replace(/<details[^>]*>\s*<summary[^>]*>([^]*?)<\/summary>([^]*?)<\/details>/gi, function (whole, label, body) {
             var lab = stripHtmlTags(label).toLowerCase();
             for (var i = 0; i < lower.length; i++) {
@@ -677,9 +697,7 @@
             return '';
         });
         for (var p = 0; p < tags.length; p++) {
-            var tag = escapeReg(tags[p]);
-            var re = new RegExp('<' + tag + '[^>]*>([^]*?)</' + tag + '>', 'gi');
-            var m;
+            var re = reader.summary[p], m;
             while ((m = re.exec(text)) !== null) { var c = stripHtmlTags(m[1]); if (c) picked.push(c); }
         }
         return picked.join('\n');
@@ -694,7 +712,8 @@
         var out = { digest: '', recent: '', memory: '', stats: { floors: 0, hidden: 0, tagged: 0, untagged: 0, cap: 0, dropped: 0, recent: 0 } };
         try {
             var chat = ctx().chat || [];
-            var tags = tagList(settings().rain_sum_tags);
+            var config = settings(), tags = tagList(config.rain_sum_tags);
+            var reader = storyReader(config, tags);
             var vis = [], i, m;
             for (i = 0; i < chat.length; i++) {
                 m = chat[i];
@@ -710,7 +729,7 @@
             // 最近几层：全文，从最新往回装，只收整条
             var rec = [], total = 0;
             for (i = vis.length - 1; i >= split; i--) {
-                var body = cleanMessageText(vis[i].mes);
+                var body = cleanMessageText(vis[i].mes, reader);
                 if (!body) continue;
                 var line = (vis[i].is_user ? '玩家' : (trim(vis[i].name) || '角色')) + '：' + body;
                 if (total + line.length > fullLimit) {
@@ -729,33 +748,39 @@
             for (i = 0; i < split; i++) {
                 m = vis[i];
                 var who = m.is_user ? '玩家' : (trim(m.name) || '角色');
-                var sum = floorSummary(m.mes, tags);
+                var visible = visibleStory(m.mes, reader);
+                var sum = floorSummary(visible, tags, reader, true);
                 if (sum) { rows.push({ who: who, text: sum, tagged: true }); out.stats.tagged++; }
                 else {
-                    var t = cleanMessageText(m.mes);
+                    var t = cleanMessageText(visible, reader, true);
                     if (!t) continue;
                     rows.push({ who: who, text: t, tagged: false }); out.stats.untagged++;
                 }
             }
             var caps = [0, 2000, 800, 300, 120];   // 0 = 不裁
-            var build = function (cap, from) {
-                var ls = [];
-                for (var k = from; k < rows.length; k++) {
-                    var r = rows[k], tx = r.text;
-                    if (cap && !r.tagged && tx.length > cap) tx = tx.slice(0, cap) + '…';
-                    ls.push(r.who + '：' + tx);
-                }
-                return ls.join('\n');
+            // 每档只算长度，选定后从尾部向前找起点。保留最后一条超长截尾和原先的换行计数。
+            // 千楼以上也只拼一次字符串，不再每丢一楼就重拼其余所有楼。
+            var lineSize = function (r, cap) {
+                var len = r.text.length;
+                return r.who.length + 1 + (cap && !r.tagged && len > cap ? cap + 1 : len);
             };
-            var text = '', ci;
-            for (ci = 0; ci < caps.length; ci++) {
-                text = build(caps[ci], 0);
-                if (text.length <= digestLimit) break;
+            var cap, n;
+            for (var ci = 0; ci < caps.length; ci++) {
+                cap = caps[ci]; n = 0;
+                for (i = rows.length - 1; i >= 0; i--) {
+                    n += lineSize(rows[i], cap) + (i === rows.length - 1 ? 0 : 1);
+                    if (n > digestLimit) break;
+                }
+                if (i < 0) break;
             }
-            if (ci >= caps.length) ci = caps.length - 1;
-            out.stats.cap = caps[ci];
-            var from = 0;
-            while (text.length > digestLimit && from < rows.length - 1) { from++; text = build(caps[ci], from); }
+            out.stats.cap = cap;
+            var from = Math.max(0, Math.min(i + 1, rows.length - 1)), ls = [];
+            for (i = from; i < rows.length; i++) {
+                var r = rows[i], tx = r.text;
+                if (cap && !r.tagged && tx.length > cap) tx = tx.slice(0, cap) + '…';
+                ls.push(r.who + '：' + tx);
+            }
+            var text = ls.join('\n');
             if (text.length > digestLimit) text = text.slice(text.length - digestLimit);
             out.stats.dropped = from;
             out.digest = text;
@@ -1677,7 +1702,7 @@
             var banned = containsBanned(text, st.banned_words);
             if (banned) { rejected.push({ text: text, reason: '包含禁词「' + banned + '」' }); continue; }
             if (hasResidualMacro(text)) { rejected.push({ text: text, reason: '包含酒馆宏 {{...}}，有二次展开风险' }); continue; }
-            if (overlapsSecret(text, st.hidden_secret)) { rejected.push({ text: text, reason: '与秘密原文有 ' + SECRET_OVERLAP_WINDOW + ' 字以上连续重合' }); continue; }
+            if (overlapsSecret(text, st.hidden_secret, st.protected_words)) { rejected.push({ text: text, reason: '与秘密原文或真相保护词重合' }); continue; }
             if (text.length > 300) { rejected.push({ text: text, reason: '超长（' + text.length + ' 字），不像一条线索' }); continue; }
             pass.push(text);
         }
@@ -1925,14 +1950,7 @@
     function vetHabitLine(text, st) {
         if (containsBanned(text, st.banned_words)) return '含禁词';
         if (hasResidualMacro(text)) return '含宏';
-        var secret = String(st.hidden_secret || '').replace(/\s+/g, '');
-        var flat = String(text).replace(/\s+/g, '');
-        if (secret.length >= HABITS_OVERLAP_WINDOW) {
-            for (var i = 0; i + HABITS_OVERLAP_WINDOW <= secret.length; i++) {
-                if (flat.indexOf(secret.substr(i, HABITS_OVERLAP_WINDOW)) >= 0) return '与底牌 ' + HABITS_OVERLAP_WINDOW + ' 字连续重合';
-            }
-        }
-        return null;
+        return guardedFragment(text, st.hidden_secret, HABITS_OVERLAP_WINDOW, st.protected_words);
     }
 
     function habitsNumbered(h) {
@@ -2179,10 +2197,10 @@
     function firstByOrder(st, pool) {
         var order = st.clock.order;
         if (!isArray(order) || !order.length) return pool[0];
+        var byId = Object.create(null);
+        for (var j = 0; j < pool.length; j++) byId[pool[j].id] = pool[j];
         for (var i = 0; i < order.length; i++) {
-            for (var j = 0; j < pool.length; j++) {
-                if (pool[j].id === order[i]) return pool[j];
-            }
+            if (byId[order[i]]) return byId[order[i]];
         }
         return pool[0];
     }
@@ -2204,6 +2222,17 @@
         return { clue: firstByOrder(st, pool), via: '' };
     }
 
+    // 拦下的线索仍保存在作者列表里。改好后回原位，已经送过的不会再送。
+    function requeueClue(st, clue) {
+        if (!clue.blocked || !vetClues([clue.text], st).pass.length) return;
+        delete clue.blocked;
+        clue.used = false;
+        clue.dropped = false;
+        if (st.status === 'finished') st.status = 'compiled';
+        clueListDirty = true;
+        saveStory();
+    }
+
     function injectText(clueText) {
         var st = story();
         var tpl = promptText('inject', st);
@@ -2213,12 +2242,25 @@
             tpl = BUILTIN_PROMPTS.inject;
         }
         var text = fillPromptVars(tpl, st, { '线索': clueText });
-        // 末道闸：替换之后仍有 {{...}} 说明模板里有写错的占位符，宁可空注入也不冒二次展开的险
-        if (hasResidualMacro(text)) {
-            log('⚠ 注入前发现残留宏，本条已拦下改为空注入。');
-            text = '';
+        // 已编译、预选和读档恢复的旧线索也要按此刻的底牌重检，连自定义模板一起看。
+        if (!vetClues([clueText], st).pass.length || hasResidualMacro(text) ||
+            (st.banned_words.length && tpl.indexOf('{{禁词}}') >= 0) ||
+            overlapsSecret(text, st.hidden_secret, st.protected_words)) {
+            clearInjection();
+            var cur = activeClue(st);
+            if (cur) {
+                cur.used = true;
+                cur.dropped = !(cur.delivered_count > 0);
+                if (cur.dropped && st.config.run_mode !== 'supervise') cur.blocked = true;
+            }
+            st.clock.active_id = null;
+            st.clock.planned = null;
+            st.clock.cursor = usedCount(st);
+            log('⚠ 线索或注入模板未通过当前安检，已撤下。请检查底牌、保护词、禁词和模板。');
+            return false;
         }
         applyInjection(text);
+        return true;
     }
 
     function applyInjection(text) {
@@ -2262,18 +2304,18 @@
             if (st.config.run_mode === 'supervise') {
                 superviseDispatch(st);
             } else {
-                var pool = unusedClues(st);
-                if (pool.length) {
-                    var picked = pickClueForRound(st);
+                var picked = pickClueForRound(st);
+                if (picked) {
                     var next = picked.clue;
                     st.clock.active_id = next.id;
                     st.clock.planned = null;   // 预选一经消费即作废
                     next.delivered_count = 0;
                     next.fired_round = st.clock.round;   // 复盘清单要按轮次列
-                    injectText(next.text);
-                    st.clock.last_fire = st.clock.round;
-                    st.clock.next_due = st.clock.round + clamp(parseInt(st.config.interval, 10) || 10, 1, 999);
-                    log('第 ' + st.clock.round + ' 轮：线索上台' + (picked.via ? '（' + picked.via + '）' : '') + '，将随下一次回复送出。');
+                    if (injectText(next.text)) {
+                        st.clock.last_fire = st.clock.round;
+                        st.clock.next_due = st.clock.round + clamp(parseInt(st.config.interval, 10) || 10, 1, 999);
+                        log('第 ' + st.clock.round + ' 轮：线索上台' + (picked.via ? '（' + picked.via + '）' : '') + '，将随下一次回复送出。');
+                    }
                 }
             }
         }
@@ -2285,7 +2327,7 @@
             var dropped = 0;
             for (var di = 0; di < st.clues.length; di++) if (st.clues[di].dropped) dropped++;
             if (dropped) {
-                log('线索池见底了：实际送出 ' + st.clock.cursor + ' 条，另有 ' + dropped + ' 条被剧情越过、安静退场。故事的真相，现在交给你们自己走完。');
+                log('线索池见底了：实际送出 ' + st.clock.cursor + ' 条，另有 ' + dropped + ' 条被跳过或拦下。故事的真相，现在交给你们自己走完。');
                 toast('小萤火的线索已用尽（送出 ' + st.clock.cursor + ' 条）', 'success');
             } else {
                 log('所有线索都已送完。故事的真相，现在交给你们自己走完。');
@@ -2306,7 +2348,7 @@
             st.clues.push(clue);
             st.clock.active_id = clue.id;
             st.clock.hold_streak = 0;
-            injectText(clue.text);
+            if (!injectText(clue.text)) return;
             st.clock.last_fire = st.clock.round;
             st.clock.next_due = st.clock.round + clamp(parseInt(st.config.interval, 10) || 10, 1, 999);
             log('第 ' + st.clock.round + ' 轮：God 递来一条现场设计的指示，将随下一次回复送出。');
@@ -2610,8 +2652,7 @@
                     st.clock.cursor = usedCount(st);
                     log('回到这个故事：上次台上的线索已完成，补记退场。');
                 } else {
-                    injectText(current.text);
-                    log('回到这个故事：台上线索恢复注入。');
+                    if (injectText(current.text)) log('回到这个故事：台上线索恢复注入。');
                 }
                 saveStory();
             }
@@ -2676,7 +2717,7 @@
         st.clock.planned = null;
         chosen.delivered_count = 0;
         chosen.fired_round = st.clock.round;
-        injectText(chosen.text);
+        if (!injectText(chosen.text)) { renderPanel(); return; }
         st.clock.last_fire = st.clock.round;
         st.clock.next_due = st.clock.round + clamp(parseInt(st.config.interval, 10) || 10, 1, 999);
         saveStory();
@@ -2776,7 +2817,7 @@
         var st = story();
         if (!st) return;
         clearInjection();
-        for (var i = 0; i < st.clues.length; i++) { st.clues[i].used = false; st.clues[i].dropped = false; st.clues[i].delivered_count = 0; }
+        for (var i = 0; i < st.clues.length; i++) { st.clues[i].used = false; st.clues[i].dropped = false; delete st.clues[i].blocked; st.clues[i].delivered_count = 0; }
         st.clock = blankStory().clock;
         st.clock.planned = null;
         st.reveal_at = null; st.reveal_round = 0;   // 揭过的底也一起收回，否则重开一局开局就是明牌
@@ -2877,7 +2918,14 @@
         $s.children('.lcl2-status-next').text(next ? '→ ' + next : '');
     }
 
+    // hidePanel / togglePanel 和初次挂载都用内联 display；读 style 不触发手机重新排版。
+    function panelClosed() {
+        var el = document.getElementById(PANEL_ID);
+        return !el || el.style.display === 'none';
+    }
+
     function renderPanel() {
+        if (panelClosed()) { syncFloater(); return; }
         var $root = $('#' + PANEL_ID);
         if (!$root.length) return;
         var st = story();
@@ -2914,6 +2962,7 @@
                 : '例：她并非将军府的亲生小姐。二十年前生母把她托付至此，只留下半枚玉袖扣。她隐瞒身世，是为了护住一个还活着的人……');
             fillIfIdle('#lcl2_secret', st.hidden_secret);
             fillIfIdle('#lcl2_banned', st.banned_words.join('，'));
+            fillIfIdle('#lcl2_protected', st.protected_words.join('，'));
             fillIfIdle('#lcl2_total', st.config.total_rounds);
             fillIfIdle('#lcl2_interval', st.config.interval);
             fillIfIdle('#lcl2_count', st.config.clue_count);
@@ -3072,15 +3121,15 @@
         var st = story();
         if (!st || !st.clues.length) { $list.html('<div class="lcl2-dim">（还没有编译好的线索）</div>'); return; }
         if (!st.config.author_mode) {
-            var sent = 0;
-            for (var i = 0; i < st.clues.length; i++) if (st.clues[i].used) sent++;
+            var sent = usedCount(st);
             $list.html('<div class="lcl2-dim">盲玩模式：共 ' + st.clues.length + ' 条已备好，已送出 ' + sent + ' 条。内容保密，惊喜留给你自己。</div>');
             return;
         }
         var html = '';
         for (var j = 0; j < st.clues.length; j++) {
             var clue = st.clues[j];
-            var badge = clue.dropped ? '<span class="lcl2-badge lcl2-badge-dropped">已弃</span>'
+            var badge = clue.blocked ? '<span class="lcl2-badge lcl2-badge-dropped">已拦</span>'
+                : clue.dropped ? '<span class="lcl2-badge lcl2-badge-dropped">已弃</span>'
                 : clue.used ? '<span class="lcl2-badge lcl2-badge-used">已送</span>'
                 : (st.clock.active_id === clue.id ? '<span class="lcl2-badge lcl2-badge-active">台上</span>'
                     : '<span class="lcl2-badge">排队</span>');
@@ -3166,6 +3215,7 @@
 
     var logRenderTimer = null;
     function renderLogSoon() {
+        if (panelClosed()) return;
         if (logRenderTimer) return;
         logRenderTimer = setTimeout(function () { logRenderTimer = null; renderLog(); }, 150);
     }
@@ -3186,6 +3236,7 @@
     /* 两幕各记各的流水。跨幕的系统消息（守卫自检、版本）两边都写一条——
      * 它不属于任何一幕，但你在哪一页都该看得见。 */
     function renderLog() {
+        if (panelClosed()) return;
         var st = story();
         renderOneLog('#lcl2_log', st && st.log);
         var ab = st && isObject(st.act_book) ? st.act_book : null;
@@ -3202,9 +3253,11 @@
 
     function readFormIntoStory() {
         var st = story();
+        if (panelClosed()) return st;
         if (!st) return null;
         st.hidden_secret = String($('#lcl2_secret').val() || '');
         st.banned_words = String($('#lcl2_banned').val() || '').split(/[,，\n]/).map(trim).filter(Boolean);
+        st.protected_words = String($('#lcl2_protected').val() || '').split(/[,，\n]/).map(trim).filter(Boolean);
         st.config.total_rounds = clamp(parseInt($('#lcl2_total').val(), 10) || 100, 1, 9999);
         var oldInterval = st.config.interval;
         st.config.interval = clamp(parseInt($('#lcl2_interval').val(), 10) || 10, 1, 999);
@@ -3240,6 +3293,7 @@
 
     function readFormIntoSettings() {
         var s = settings();
+        if (panelClosed()) return s;   // 面板关着时从快捷命令进来，隐藏的旧表单没有写回权
         s.api.url = trim($('#lcl2_api_url').val());
         s.api.key = trim($('#lcl2_api_key').val());
         s.api.model = trim($('#lcl2_api_model').val());
@@ -3405,6 +3459,8 @@
         '        <textarea id="lcl2_secret" class="text_pole lcl2-secret" rows="6" placeholder="例：她并非将军府的亲生小姐。二十年前生母把她托付至此，只留下半枚玉袖扣。她隐瞒身世，是为了护住一个还活着的人……"></textarea>' +
         '        <label class="lcl2-label">绝对禁词（线索里绝不能出现的词，逗号分隔，可留空）</label>' +
         '        <input id="lcl2_banned" class="text_pole" type="text" placeholder="例：亲生，生母的名字">' +
+        '        <label class="lcl2-label" for="lcl2_protected">真相保护词（可选，逗号分隔，只在本地拦截，不随提示词发送）</label>' +
+        '        <input id="lcl2_protected" class="text_pole" type="text" placeholder="例：半枚玉袖扣，青鸾印">' +
         '        <div class="lcl2-habits-wrap">' +
         '          <div class="lcl2-row">' +
         '            <button id="lcl2_habits_gen" class="menu_button">🐾 生成习性单</button>' +
@@ -3519,7 +3575,7 @@
         '        </div>' +
         '        <div class="lcl2-hr"></div>' +
         '        <label class="lcl2-label"><span class="lcl2-b">上下文清洗</span>（编译取材与调度员/God 读楼层前先清洗，避免思维链噪音）</label>' +
-        '        <label class="lcl2-label">剔除这些标签块（逗号分隔）</label>' +
+        '        <label class="lcl2-label">剔除这些标签块（逗号分隔，另自动去掉 HTML 注释和 &lt;draw&gt; 绘图段）</label>' +
         '        <input id="lcl2_ctx_strip" class="text_pole" type="text" placeholder="thinking, cot, 思维链">' +
         '        <label class="lcl2-label">只取这些标签块的内容（可留空；填了且楼层里有，就只读块内文本，如你预设的正文/摘要标签）</label>' +
         '        <input id="lcl2_ctx_prefer" class="text_pole" type="text" placeholder="例：正文, summary">' +
@@ -3866,8 +3922,7 @@
     function switchPage(page) {
         var known = { veil: 1, act: 1, mist: 1, dome: 1 };
         if (!known[page]) page = 'veil';
-        settings().page = page;
-        saveSettings();
+        if (settings().page !== page) { settings().page = page; saveSettings(); }
         $('#lcl2_page_veil').toggle(page === 'veil');
         $('#lcl2_page_act').toggle(page === 'act');
         $('#lcl2_page_mist').toggle(page === 'mist');
@@ -3894,11 +3949,11 @@
         bindBackstageEvents($root);
         bindKitEvents($root);
 
-        $root.on('change input', '#lcl2_secret, #lcl2_banned, #lcl2_total, #lcl2_interval, #lcl2_count, #lcl2_intensity, #lcl2_order, #lcl2_author', function (e) {
+        $root.on('change input', '#lcl2_secret, #lcl2_banned, #lcl2_protected, #lcl2_total, #lcl2_interval, #lcl2_count, #lcl2_intensity, #lcl2_order, #lcl2_author', function (e) {
             readFormIntoStory();
             if (this.id === 'lcl2_author') renderClueList();
             if (this.id === 'lcl2_secret') renderGuide();
-            if (this.id === 'lcl2_secret' && e && e.type === 'change') regateOnAir();
+            if ((this.id === 'lcl2_secret' || this.id === 'lcl2_banned' || this.id === 'lcl2_protected') && e && e.type === 'change') regateOnAir();
         });
         $root.on('change', 'input[name=lcl2_runmode]', function () {
             var st = readFormIntoStory();
@@ -4030,6 +4085,10 @@
             var st = story(); if (!st) return;
             var h = habitsOf(st);
             if (habitsEmpty(h)) return toast('习性单是空的', 'warning');
+            var lines = h.speech.concat(h.tone, h.habits);
+            for (var i = 0; i < lines.length; i++) {
+                if (vetHabitLine(lines[i], st)) return toast('习性单第 ' + (i + 1) + ' 条没通过当前安检，改好再复制。', 'warning');
+            }
             copyText(habitsClipboardText(h))
                 .then(function () { toast('已复制，粘进你的角色栏就行', 'success'); })
                 .catch(function () { toast('复制失败——长按文字手动选吧', 'warning'); });
@@ -4180,6 +4239,7 @@
                             }
                         }
                         ab.acts[i][f] = val;
+                        if (i === ab.current_idx && ab.locked) checkPilotSource(ab);
                         // 正挂着的这一幕被现场改文 → 立即刷新注入（开演前不会走到这，留着以防解锁态的 current_idx 残留）
                         if (i === ab.current_idx && ab.locked) actInjectText(ab.acts[i]);
                     }
@@ -4639,6 +4699,7 @@
                 return;
             }
             clue.text = newText;
+            if (clue.blocked) { requeueClue(st, clue); renderPanel(); }
             // 台上的线索被现场改文 → 立即刷新注入
             if (st.clock.active_id === id && st.status === 'lit') injectText(newText);
             saveStory();
@@ -4988,17 +5049,7 @@
 
     function forbidLeakCheck(text, win) {
         var st = story();
-        var secret = st && trim(st.hidden_secret);
-        var body = trim(text);
-        var W = win > 0 ? win : 6;   // 默认六字连续重合即判泄漏——「不准」和步骤是原样给演员看的短句，比线索严
-        if (!secret || body.length < W) return null;
-        var flatS = secret.replace(/\s+/g, '');
-        var flatB = body.replace(/\s+/g, '');
-        for (var i = 0; i + W <= flatB.length; i++) {
-            var frag = flatB.substr(i, W);
-            if (flatS.indexOf(frag) >= 0) return frag;
-        }
-        return null;
+        return guardedFragment(text, st && st.hidden_secret, win > 0 ? win : 6, st && st.protected_words);
     }
 
     /* 一幕里凡是原样给演员看的字：不准、演什么、幕名。撞上第一幕的秘密就返回那一截，没撞返回 null。
@@ -5106,6 +5157,7 @@
         var ab = actBook();
         if (!ab || !ab.locked) return;
 
+        if (ab.pilot === 'pilot') checkPilotSource(ab);
         ab.s_round += 1;
 
         // 须知按轮递减。注意是在轮钟前进之后算——
@@ -5188,6 +5240,35 @@
         return { done: false, reason: '', unknown: true };
     }
 
+    // 裁决只认当时那条可见回复和当前幕。发出下一条玩家消息时，向前跳过它。
+    // 存一个短标记，不另存聊天正文。绘图等隐藏段的变化不影响判定。
+    function pilotSource(ab) {
+        var chat = ctx().chat || [], cur = currentAct(ab);
+        if (!cur) return '';
+        var basis = simpleHash(JSON.stringify([cur.id, cur.name, cur.play, cur.done]));
+        for (var i = chat.length - 1; i >= 0; i--) {
+            var m = chat[i];
+            if (!m || m.is_user || m.is_system) continue;
+            return [basis, i, m.swipe_id || 0, simpleHash(cleanMessageText(m.mes))].join('/');
+        }
+        return basis + '/empty';
+    }
+
+    function checkPilotSource(ab) {
+        var v = ab && ab.pilot_verdict;
+        if (!v || v.stale || v.failed || v.act_idx !== ab.current_idx || v.for_round !== ab.s_round) return false;
+        if (v.source === pilotSource(ab)) return false;
+        ab.pilot_verdict = { for_round: ab.s_round, act_idx: ab.current_idx, stale: true, done: false, reason: '' };
+        actLog('第 ' + ab.s_round + ' 轮：回复或幕本已变，原裁决作废。需要重判可点「问领航员」。');
+        saveStory();
+        return true;
+    }
+
+    function onPilotEdit() {
+        var meta = ctx().chatMetadata, st = meta && meta[EXT_NAME], ab = st && st.act_book;
+        if (ab && ab.locked && ab.pilot_verdict && isOn() && checkPilotSource(ab)) renderActPanel();
+    }
+
     function pilotMin(ab) {
         return clamp(parseInt(ab.pilot_min, 10) || 0, 0, 99);
     }
@@ -5213,11 +5294,14 @@
         if (!manual && actPlayed(ab) < pilotMin(ab)) return;
         var v = ab.pilot_verdict;
         // 重抽不重问：同一轮、同一幕已经问过（含失败）就不再打接口
-        if (!manual && v && v.for_round === ab.s_round && v.act_idx === ab.current_idx) return;
+        if (!manual && v && v.for_round === ab.s_round && v.act_idx === ab.current_idx) {
+            if (checkPilotSource(ab)) renderActPanel();
+            return;
+        }
         if (pilotFlight) { if (manual) toast('领航员正在看，稍等', 'info'); return; }
 
         var homeToken = chatToken();
-        var round = ab.s_round, idx = ab.current_idx, actName = cur.name;
+        var round = ab.s_round, idx = ab.current_idx, actName = cur.name, source = pilotSource(ab);
         var recent = recentStoryText(8, READ_FUSE.story);
         var st = story();
         if (manual) toast('🔭 领航员在看……', 'info');
@@ -5225,9 +5309,10 @@
             .then(function (raw) {
                 if (chatChangedSince(homeToken)) return;   // 人已经走了：作废，绝不写进别的聊天
                 var fresh = actBook();
-                if (!fresh || !fresh.locked || fresh.current_idx !== idx) return;   // 幕已经换了：这份裁决过期
+                if (!fresh || !fresh.locked || fresh.finished || fresh.current_idx !== idx || fresh.s_round !== round) return;
                 var verdict = parsePilotVerdict(raw);
-                fresh.pilot_verdict = { for_round: round, act_idx: idx, done: verdict.done, reason: verdict.reason };
+                fresh.pilot_verdict = { for_round: round, act_idx: idx, source: source, done: verdict.done, reason: verdict.reason };
+                if (checkPilotSource(fresh)) return;
                 if (verdict.unknown) {
                     actLog('第 ' + round + ' 轮：领航员没给出明确裁决，按没到处理。它说的是：' + peek(raw));
                 } else if (verdict.done) {
@@ -5247,7 +5332,9 @@
                 var fresh = actBook();
                 var msg = String(err && err.message || err);
                 // 记为「本轮已试过」，玩家每重抽一次不会再打一次接口
-                if (fresh && fresh.current_idx === idx) { fresh.pilot_verdict = { for_round: round, act_idx: idx, done: false, reason: '', failed: true }; saveStory(); }
+                if (!fresh || !fresh.locked || fresh.finished || fresh.current_idx !== idx || fresh.s_round !== round) return;
+                fresh.pilot_verdict = { for_round: round, act_idx: idx, done: false, reason: '', failed: true };
+                saveStory();
                 if (/未配置/.test(msg)) {
                     // 连接都没有：这一局只提醒一次，别每轮刷一条同样的错
                     if (fresh && !fresh.pilot_noapi_warned) {
@@ -5272,6 +5359,7 @@
         if (!isOn()) return;   // 总电闸：只清不挂幕本
         var ab = actBook();
         if (!ab || !ab.locked) return;
+        checkPilotSource(ab);
         var cur = currentAct(ab);
         if (cur) actInjectText(cur);
         if (ab.brief_left > 0 && trim(ab.brief)) briefInject(briefText(trim(ab.brief)));
@@ -5514,6 +5602,7 @@
     var actListDirty = false;
 
     function renderActPanel(force) {
+        if (panelClosed()) { syncFloater(); return; }
         var $host = $('#lcl2_act_list');
         if (!$host.length) return;
         renderGuide(); syncFloater();
@@ -5542,6 +5631,7 @@
             if (pilotFlight) pilotState = '🔭 领航员正在看这一轮……';
             else if (!trim(cur.done)) pilotState = '⚠ 这一幕没写「到位」，领航员没有判据，只能靠上限或手动推进。';
             else if (actPlayed(ab) < pilotMin(ab)) pilotState = '🔭 本幕至少演 ' + pilotMin(ab) + ' 轮，领航员还没开始问。';
+            else if (v && v.act_idx === ab.current_idx && v.for_round === ab.s_round && v.stale) pilotState = '🔭 回复或幕本已变，旧判断作废。需要重判可点「问领航员」。';
             else if (v && v.act_idx === ab.current_idx && v.for_round === ab.s_round && v.done) pilotState = '🔭 领航员：到位了' + (v.reason ? ('——' + v.reason) : '') + '。你下一次行动翻页。';
             else if (v && v.act_idx === ab.current_idx && v.for_round === ab.s_round && v.failed) pilotState = '🔭 这一轮领航员出错了，按没到处理。';
             else if (v && v.act_idx === ab.current_idx && v.for_round === ab.s_round) pilotState = '🔭 领航员：还没到' + (v.reason ? ('——' + v.reason) : '') + '。';
@@ -5754,7 +5844,8 @@
             actLog('⚠ 第 ' + (sb.cursor + 1) + ' 步里有残留宏，已拦下改为空注入。请检查这一步的文字。');
             return stepClearInjection();
         }
-        var leak = forbidLeakCheck(cur.text);   // 秘密可以后改：录入时干净，不等于现在还干净
+        var prev = sb.cursor > 0 && sb.steps[sb.cursor - 1];
+        var leak = forbidLeakCheck(cur.text) || forbidLeakCheck(cur.name) || (prev && forbidLeakCheck(prev.name));
         if (leak) {
             actLog('✗ 第 ' + (sb.cursor + 1) + ' 步的文字和第一幕的秘密重合（' + leak + '），已拦下，没有贴给演员。改掉重合的字它会自己重新贴上。');
             return stepClearInjection();
@@ -6126,6 +6217,7 @@
     var stepListDirty = false;
 
     function renderStepPanel(force) {
+        if (panelClosed()) { syncFloater(); return; }
         var $host = $('#lcl2_step_list');
         if (!$host.length) return;
         var sb = stepBook();
@@ -6331,15 +6423,7 @@
     function domeCaseLeak(text) {
         var st = story();
         var cf = st && isObject(st.mist_book) ? st.mist_book.casefile : null;
-        var truth = cf && trim(cf.truth);
-        var body = trim(text).replace(/\s+/g, '');
-        if (!truth || body.length < DOME_CASE_WINDOW) return null;
-        var flat = truth.replace(/\s+/g, '');
-        for (var i = 0; i + DOME_CASE_WINDOW <= body.length; i++) {
-            var frag = body.substr(i, DOME_CASE_WINDOW);
-            if (flat.indexOf(frag) >= 0) return frag;
-        }
-        return null;
+        return guardedFragment(text, cf && cf.truth, DOME_CASE_WINDOW);
     }
 
     function domeSceneCaseLeak(sc) {
@@ -6416,7 +6500,7 @@
             return domeClearInjection();
         }
         // 揭底那一手说的就是真相，不查案卷；别的手不许把真相原样带出来
-        var caseLeak = ev.kind === '揭底' ? null : domeCaseLeak(ev.text);
+        var caseLeak = ev.kind === '揭底' ? null : (domeCaseLeak(ev.text) || domeCaseLeak(ev.name));
         if (caseLeak) {
             mistLog('✗ 这一手把案卷的真相带出来了（' + caseLeak + '），已拦下，没有贴给演员。改掉重合的字它会自己重新贴上。');
             return domeClearInjection();
@@ -6496,7 +6580,7 @@
         if (hasResidualMacro(ev.name + ev.text)) throw new Error('God 这一手里有酒馆宏，安检拦下');
         var leak = domeEventLeak(ev);
         if (leak) throw new Error('God 这一手里有和第一幕秘密重合的字（' + leak + '），安检拦下');
-        var caseLeak = domeCaseLeak(ev.text);
+        var caseLeak = (domeCaseLeak(ev.text) || domeCaseLeak(ev.name));
         if (caseLeak) throw new Error('God 这一手把案卷的真相原样写出来了（' + caseLeak + '），安检拦下');
         return ev;
     }
@@ -6926,6 +7010,7 @@
     var domeEventDirty = false;
 
     function renderMistPanel(force) {
+        if (panelClosed()) { syncFloater(); return; }
         var $cur = $('#lcl2_mist_current');
         if (!$cur.length) return;
         renderGuide(); syncFloater();
@@ -7703,6 +7788,7 @@
     var rainDirty = false;
 
     function renderRainPanel(force) {
+        if (panelClosed()) { syncFloater(); return; }
         var $card = $('#lcl2_rain_drop');
         if (!$card.length) return;
         syncFloater();
@@ -8266,6 +8352,7 @@
     var bumpDirty = false;
 
     function renderBumpPanel(force) {
+        if (panelClosed()) { syncFloater(); return; }
         var $card = $('#lcl2_bump_card');
         if (!$card.length) return;
         syncFloater();
@@ -8430,6 +8517,7 @@
     }
 
     function renderAlerts() {
+        if (panelClosed()) return;
         var $root = $('#' + PANEL_ID);
         if (!$root.length) return;
         var page = settings().page || 'veil';
@@ -8541,6 +8629,7 @@
 
     var guideCache = null;
     function renderGuide() {
+        if (panelClosed()) return;
         var $g = $('#lcl2_guide');
         if (!$g.length) return;
         var steps = null;
@@ -8638,6 +8727,7 @@
             var cfg = st.config || {};
             var v = {
                 secret: st.hidden_secret || '', banned: (st.banned_words || []).slice(0),
+                protected_words: (st.protected_words || []).slice(0),
                 kind: cfg.kind, run_mode: cfg.run_mode, order_mode: cfg.order_mode, intensity: cfg.intensity,
                 interval: cfg.interval, total_rounds: cfg.total_rounds,
                 clues: [], answer: '', oneline: '', habits: null
@@ -8701,10 +8791,11 @@
         }
         var veil = null, mist = null;
         var rv = obj.veil;
-        if (isObject(rv) && (trim(rv.secret) || (isArray(rv.clues) && rv.clues.length))) {
+        if (isObject(rv) && (trim(rv.secret) || (isArray(rv.protected_words) && rv.protected_words.length) || (isArray(rv.clues) && rv.clues.length))) {
             veil = {
                 secret: typeof rv.secret === 'string' ? rv.secret : '',
                 banned: strList(rv.banned, 60),
+                protected_words: strList(rv.protected_words, 200),
                 kind: rv.kind === 'case' ? 'case' : 'secret',
                 run_mode: oneOf(rv.run_mode, ['uniform', 'smart', 'supervise'], 'uniform'),
                 order_mode: oneOf(rv.order_mode, ['sequential', 'tiered', 'random'], 'sequential'),
@@ -8761,6 +8852,7 @@
             var v = board.veil;
             st.hidden_secret = v.secret;
             st.banned_words = v.banned;
+            st.protected_words = v.protected_words || [];
             st.config.kind = v.kind;
             st.config.run_mode = v.run_mode;
             st.config.order_mode = v.order_mode;
@@ -8937,6 +9029,9 @@
     function regateOnAir() {
         var st = story();
         if (!st || !isOn()) return;
+        for (var i = 0; i < st.clues.length; i++) if (st.clues[i].blocked) requeueClue(st, st.clues[i]);
+        var clue = st.status === 'lit' && activeClue(st);
+        if (clue) injectText(clue.text);
         try {
             var ab = st.act_book;
             if (isObject(ab) && ab.locked && ab.current_idx >= 0 && ab.acts[ab.current_idx]) actInjectText(ab.acts[ab.current_idx]);
@@ -8972,7 +9067,7 @@
 
     function noteOnAir(key, text, depth) {
         onAirMemo[key] = { text: String(text || ''), depth: depth };
-        if (onAirTimer) return;
+        if (onAirTimer || panelClosed()) return;
         onAirTimer = setTimeout(function () { onAirTimer = null; try { renderOnAir(); } catch (e) { } }, 60);
     }
 
@@ -9008,6 +9103,7 @@
 
     var onAirCache = null;
     function renderOnAir() {
+        if (panelClosed()) return;
         var $host = $('#lcl2_onair');
         if (!$host.length) return;
         var rows = onAirRows(story());
@@ -9086,11 +9182,13 @@
 
     var usageTimer = null;
     function renderUsageSoon() {
+        if (panelClosed()) return;
         if (usageTimer) return;
         usageTimer = setTimeout(function () { usageTimer = null; try { renderUsage(); } catch (e) { } }, 200);
     }
 
     function renderUsage() {
+        if (panelClosed()) return;
         var $host = $('#lcl2_usage');
         if (!$host.length) return;
         var st = story();
@@ -9179,6 +9277,7 @@
     }
 
     function renderFloorNote() {
+        if (panelClosed()) return;
         var $n = $('#' + PANEL_ID + ' .lcl2-status-note');
         if (!$n.length) return;
         // 现场可能已经变了（熄灭了、步骤停了）：按此刻能做的事重新算按钮
@@ -9253,7 +9352,7 @@
             var st = story();
             if (!st) return toast('请先打开一个聊天', 'warning');
             var ab = actBook(), sb = stepBook(), mb = mistBook(), rb = rainBook();
-            var wantVeil = $('#lcl2_move_veil').prop('checked') && (trim(st.hidden_secret) || st.clues.length);
+            var wantVeil = $('#lcl2_move_veil').prop('checked') && (trim(st.hidden_secret) || st.clues.length || st.protected_words.length);
             var wantAct = $('#lcl2_move_act').prop('checked') && ab && (ab.acts.length || (sb && sb.steps.length));
             var third = $('#lcl2_move_mist').prop('checked');
             var wantForest = third && mb && trim(mb.premise);
@@ -9282,14 +9381,18 @@
             var st = story(), ab = actBook(), sb = stepBook(), mb = mistBook();
             if (!st || !ab || !sb || !mb) return toast('请先打开一个聊天', 'warning');
             var over = [];
-            if (board.veil && (trim(st.hidden_secret) || st.clues.length)) over.push('第一幕现有的秘密和 ' + st.clues.length + ' 条线索');
+            if (board.veil && (trim(st.hidden_secret) || st.clues.length || st.protected_words.length)) over.push('第一幕现有的秘密和 ' + st.clues.length + ' 条线索');
             if (board.acts.length && ab.acts.length) over.push('现有的 ' + ab.acts.length + ' 幕');
             if (board.steps.length && sb.steps.length) over.push('现有的 ' + sb.steps.length + ' 步');
             if (board.mist && trim(mb.premise)) over.push('第三幕现有的世界底稿');
             var rb0 = board.rain ? rainBook() : null;
             if (rb0 && (rainPicks(rb0).length || trim(rb0.taste))) over.push('第三幕现有的雨的口味');
             if (over.length && !window.confirm('导入会覆盖：\n· ' + over.join('\n· ') + '\n\n确定？')) return;
-            if (importBoard(board)) { $('#lcl2_board_text').val(''); renderPanel(); }
+            if (importBoard(board)) {
+                $('#lcl2_board_text').val('');
+                if (board.veil && isOn()) regateOnAir();
+                else renderPanel();
+            }
         });
     }
 
@@ -9667,7 +9770,10 @@
         var grams = Object.create(null), any = false, i, k;
         for (k = 0; k < (secrets || []).length; k++) {
             var flat = String(secrets[k] || '').replace(/\s+/g, '');
-            for (i = 0; i + DIAG_GRAM <= flat.length; i++) { grams[flat.substr(i, DIAG_GRAM)] = 1; any = true; }
+            if (!flat) continue;
+            var size = Math.min(DIAG_GRAM, flat.length);
+            if (!grams[size]) grams[size] = Object.create(null);
+            for (i = 0; i + size <= flat.length; i++) { grams[size][flat.substr(i, size)] = 1; any = true; }
         }
         if (!any) return text;
         // 和秘密一样先把空白抽掉再比：秘密那句话被换行、空格隔开抄进来，照样认得出
@@ -9676,8 +9782,11 @@
             if (!/\s/.test(text.charAt(i))) { flatT += text.charAt(i); pos.push(i); }
         }
         var mask = {};
-        for (i = 0; i + DIAG_GRAM <= flatT.length; i++) {
-            if (grams[flatT.substr(i, DIAG_GRAM)] === 1) for (k = 0; k < DIAG_GRAM; k++) mask[pos[i + k]] = 1;
+        for (var n = 1; n <= DIAG_GRAM; n++) {
+            if (!grams[n]) continue;
+            for (i = 0; i + n <= flatT.length; i++) {
+                if (grams[n][flatT.substr(i, n)] === 1) for (k = 0; k < n; k++) mask[pos[i + k]] = 1;
+            }
         }
         var out = '';
         for (i = 0; i < text.length; i++) out += mask[i] === 1 ? '█' : text.charAt(i);
@@ -9866,6 +9975,7 @@
         var secrets = [];
         if (st) {
             secrets.push(st.hidden_secret);
+            secrets = secrets.concat(st.protected_words || [], st.banned_words || []);
             if (isObject(st.act_book)) secrets.push(st.act_book.brief);
             var mb = st.mist_book;
             if (isObject(mb) && isObject(mb.casefile)) {
@@ -10088,23 +10198,32 @@
         ev.on(t.MESSAGE_SENT, function () {
             try { clearFloorNote(); } catch (e) { }   // 人已经接着往下玩了，那条「要不要退」就不问了
             if (!isOn()) return;
-            try { onUserMessage(); } catch (e) { log('✗ 运行异常：' + (e && e.message)); }
-            try { actOnUserMessage(); } catch (e) { log('✗ 星灯异常：' + (e && e.message)); }
-            try { stepOnUserMessage(); } catch (e) { log('✗ 步骤异常：' + (e && e.message)); }
-            try { mistOnUserMessage(); } catch (e) { log('✗ 萤火之罩异常：' + (e && e.message)); }
-            try { rainOnUserMessage(); } catch (e) { log('✗ 剧情雨异常：' + (e && e.message)); }
-            try { bumpOnUserMessage(); } catch (e) { log('✗ 崎岖异常：' + (e && e.message)); }   // 排在雨后面：雨这一轮要落，坎让路
+            var meta = ctx().chatMetadata, st = meta && meta[EXT_NAME];
+            if (!st) return;
+            // 只访问已经启用的账本。普通聊天不为五个闲置的模块建账、补字段。
+            try { if (st.status === 'lit') onUserMessage(); } catch (e) { log('✗ 运行异常：' + (e && e.message)); }
+            try { if (st.act_book && st.act_book.locked) actOnUserMessage(); } catch (e) { log('✗ 星灯异常：' + (e && e.message)); }
+            try { if (st.step_book && st.step_book.on) stepOnUserMessage(); } catch (e) { log('✗ 步骤异常：' + (e && e.message)); }
+            try { if (st.mist_book && st.mist_book.on) mistOnUserMessage(); } catch (e) { log('✗ 萤火之罩异常：' + (e && e.message)); }
+            try { if (st.rain_book && st.rain_book.on) rainOnUserMessage(); } catch (e) { log('✗ 剧情雨异常：' + (e && e.message)); }
+            try { if (st.bump_book && st.bump_book.on) bumpOnUserMessage(); } catch (e) { log('✗ 崎岖异常：' + (e && e.message)); }   // 排在雨后面：雨这一轮要落，坎让路
         });
         ev.on(t.MESSAGE_RECEIVED, function () {
             if (!isOn()) return;
-            try { onAiMessage(); } catch (e) { log('✗ 运行异常：' + (e && e.message)); }
-            try { actOnAiMessage(); } catch (e) { log('✗ 星灯异常：' + (e && e.message)); }
-            try { stepOnAiMessage(); } catch (e) { log('✗ 步骤异常：' + (e && e.message)); }
-            try { mistOnAiMessage(); } catch (e) { log('✗ 萤火之罩异常：' + (e && e.message)); }
-            try { rainOnAiMessage(); } catch (e) { log('✗ 剧情雨异常：' + (e && e.message)); }
-            try { bumpOnAiMessage(); } catch (e) { log('✗ 崎岖异常：' + (e && e.message)); }   // 排在雨后面：雨已经起飞，坎这一眼就不看
             try { rememberChatLen(); } catch (e) { }
+            var meta = ctx().chatMetadata, st = meta && meta[EXT_NAME];
+            if (!st) return;
+            try { if (st.status === 'lit') onAiMessage(); } catch (e) { log('✗ 运行异常：' + (e && e.message)); }
+            try { if (st.act_book && st.act_book.locked) actOnAiMessage(); } catch (e) { log('✗ 星灯异常：' + (e && e.message)); }
+            try { if (st.step_book && st.step_book.on) stepOnAiMessage(); } catch (e) { log('✗ 步骤异常：' + (e && e.message)); }
+            try { if (st.mist_book && st.mist_book.on) mistOnAiMessage(); } catch (e) { log('✗ 萤火之罩异常：' + (e && e.message)); }
+            try { if (st.rain_book && st.rain_book.on) rainOnAiMessage(); } catch (e) { log('✗ 剧情雨异常：' + (e && e.message)); }
+            try { if (st.bump_book && st.bump_book.on) bumpOnAiMessage(); } catch (e) { log('✗ 崎岖异常：' + (e && e.message)); }   // 排在雨后面：雨已经起飞，坎这一眼就不看
         });
+        // 只校验已落账的裁决，不自动重新调用模型。老酒馆在翻幕前仍会复核。
+        if (t.MESSAGE_SWIPED) ev.on(t.MESSAGE_SWIPED, onPilotEdit);
+        if (t.MESSAGE_EDITED) ev.on(t.MESSAGE_EDITED, onPilotEdit);
+        if (t.MESSAGE_DELETED) ev.on(t.MESSAGE_DELETED, onPilotEdit);
         /* 删楼。小萤火的轮数只会往前走——删掉一轮重发，会被当成新的一轮。
          * 这里不替玩家改账本（改错了更难查），只问一句要不要退。
          * 酒馆的「重新生成」也发这个事件（它先删掉上一条回复再重写），那不是玩家在删楼——

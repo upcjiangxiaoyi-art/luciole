@@ -20,7 +20,7 @@ function grabVar(name) {
   }
   throw new Error('no var ' + name);
 }
-var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMacro', 'recoverJsonObject', 'assertNotUpstreamRefusal', 'forbidLeakCheck',
+var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMacro', 'recoverJsonObject', 'assertNotUpstreamRefusal', 'guardedFragment', 'forbidLeakCheck',
   'blankBumpBook', 'bumpEvery', 'bumpText', 'bumpLeak', 'bumpInjectActive', 'rainTakesNextRound', 'bumpUserPrompt', 'parseBumpVerdict',
   'retireBump', 'stageBump', 'askBumpGod', 'bumpStart', 'bumpNow', 'bumpSkip', 'bumpStop', 'bumpReset',
   'bumpOnUserMessage', 'bumpOnAiMessage', 'bumpOnChatChanged', 'domeOn', 'redoPeek', 'redoSlot', 'bumpRedo'];

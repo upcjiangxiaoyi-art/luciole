@@ -13,11 +13,12 @@ function grab(name) {
   }
   throw new Error('no fn ' + name);
 }
-var fns = ['trim','peek','clamp','isObject','isArray','nowIso','blankActBook','migrateActBookV2','pushLog','parsePilotVerdict','pilotUserPrompt','pilotMin','actNeedRounds','actPlayed','currentAct','gotoAct','actOnUserMessage','askPilot'];
+var fns = ['trim','peek','clamp','isObject','isArray','nowIso','blankActBook','migrateActBookV2','pushLog','parsePilotVerdict','pilotUserPrompt','simpleHash','pilotSource','checkPilotSource','pilotMin','actNeedRounds','actPlayed','currentAct','gotoAct','actOnUserMessage','askPilot'];
 var code = fns.map(grab).join('\n');
 var ACT_DEFAULT_ROUNDS = 6, ACT_PILOT_MIN = 2, ACT_PILOT_CAP = 10, LOG_LIMIT = 120;
 var logs = [], toasts = [], injected = null, apiCalls = [], apiReply = 'DONE\n她收拾行李离开了公寓';
 var book, chatTok = 'A';
+function ctx() { return {chat:[]}; }
 function actBook() { return book; }
 function actLog(m) { logs.push(m); }
 function saveStory() {}
@@ -117,7 +118,7 @@ function run() {
   }).then(function () {
     eq(!!(book.pilot_verdict && book.pilot_verdict.failed), true, '出错记 failed');
     // 最后一幕由领航员判到位 → 落幕
-    book.pilot_verdict = { for_round: book.s_round, act_idx: 2, done: true, reason: '和好了' };
+    book.pilot_verdict = { for_round: book.s_round, act_idx: 2, source: pilotSource(book), done: true, reason: '和好了' };
     actOnUserMessage();
     eq([book.finished, book.current_idx, injected], [true, 2, '结局'], '最后一幕到位 → 落幕，幕本仍挂着');
     var n = apiCalls.length; askPilot(false);

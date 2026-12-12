@@ -22,7 +22,7 @@ function grabVar(name) {
   throw new Error('no var ' + name);
 }
 var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMacro', 'recoverJsonObject', 'extractFromJsonText', 'assertNotUpstreamRefusal',
-  'forbidLeakCheck', 'sceneLeak',
+  'guardedFragment', 'forbidLeakCheck', 'sceneLeak',
   'blankMistBook', 'domeOn', 'currentScene', 'mistStayed', 'mistSceneText', 'domeCaseLeak', 'domeSceneCaseLeak', 'mistInjectScene',
   'domeEventText', 'domeEventLeak', 'domeInjectEvent', 'domeCaseText', 'mistUserPrompt', 'parseDomeEvent', 'parseMistVerdict', 'parseDomeCase',
   'mistGatherMaterials', 'retireDomeEvent', 'stageDomeEvent', 'enterScene', 'domeGodCall', 'askMistGod', 'domeCasePrompt', 'domeHushSky',

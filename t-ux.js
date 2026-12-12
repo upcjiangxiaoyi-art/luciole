@@ -13,7 +13,7 @@ function grab(name) {
   }
   throw new Error('no fn ' + name);
 }
-var fns = ['trim', 'clamp', 'isObject', 'isArray', 'uid', 'nowIso', 'forbidLeakCheck', 'actLeak', 'sceneLeak', 'blankAct', 'blankStep',
+var fns = ['trim', 'clamp', 'isObject', 'isArray', 'uid', 'nowIso', 'guardedFragment', 'forbidLeakCheck', 'actLeak', 'sceneLeak', 'blankAct', 'blankStep',
   'containsBanned', 'hasResidualMacro', 'overlapsSecret', 'vetClues', 'blankStory', 'blankVerdict',
   'guideSteps', 'putBack', 'strList', 'oneOf', 'packBoard', 'unpackBoard', 'importBoard', 'copyConnProfile',
   'noteAlert', 'liveAlert', 'floaterState',
@@ -69,6 +69,7 @@ function clearInjection() { cleared++; }
 function vetHabitLine(line) { return /狐狸/.test(line) ? '撞秘密' : ''; }
 function chatToken() { return chatTok; }
 function chatChangedSince(t) { return !!t && t !== chatTok; }
+function panelClosed() { return true; }
 function renderUsageSoon() {}
 var ACT_MAX = 12, ACT_FIELD_MAX = 600, STEP_MAX = 20, STEP_FIELD_MAX = 400;
 var BOARD_TAG = 'luciole-storyboard';

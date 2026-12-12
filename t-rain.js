@@ -23,7 +23,7 @@ function grabVar(name) {
   throw new Error('no var ' + name);
 }
 var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMacro', 'recoverJsonObject', 'assertNotUpstreamRefusal',
-  'forbidLeakCheck', 'boundedText', 'tagList', 'escapeReg', 'cleanMessageText', 'stripHtmlTags', 'floorSummary', 'storyDigest',
+  'guardedFragment', 'forbidLeakCheck', 'boundedText', 'tagList', 'escapeReg', 'storyReader', 'visibleStory', 'cleanMessageText', 'stripHtmlTags', 'floorSummary', 'storyDigest',
   'characterCardFullText', 'userPersonaText',
   'rainPresets', 'findRainPreset', 'rainPicks', 'rainAllPicks', 'rainRoll', 'rainPickNames', 'rainPresetNameTaken', 'addRainPreset', 'removeRainPreset',
   'blankRainBook', 'rainEvery', 'rainDropText', 'rainLeak', 'rainInjectActive', 'rainGatherMaterials', 'rainReadLine', 'rainUserPrompt',

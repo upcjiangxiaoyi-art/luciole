@@ -12,7 +12,7 @@ function grab(name) {
   }
   throw new Error('no fn ' + name);
 }
-var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMacro', 'recoverJsonObject', 'assertNotUpstreamRefusal', 'forbidLeakCheck',
+var fns = ['trim', 'peek', 'clamp', 'isObject', 'isArray', 'uid', 'hasResidualMacro', 'recoverJsonObject', 'assertNotUpstreamRefusal', 'guardedFragment', 'forbidLeakCheck',
   'blankStepBook', 'currentStep', 'stepPer', 'stepText', 'stepInjectCurrent', 'gotoStep', 'stepStart', 'stepStop', 'stepNext', 'stepBack',
   'stepOnUserMessage', 'stepOnAiMessage', 'stepOnChatChanged', 'blankStep', 'addStep', 'removeStep', 'moveStep',
   'stepAnalysisPart', 'parseStepsJson', 'stepGatherMaterials', 'stepUserPrompt', 'stepSplit'];
